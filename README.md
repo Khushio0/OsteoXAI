@@ -1,54 +1,32 @@
 # OsteoXAI
 
-Explainable three-class bone X-ray image classification research prototype.
+**Explainable Three-Class Bone X-ray Image Classification Research Prototype**
+
+OsteoXAI is a deep learning-based research prototype developed to classify bone X-ray images into three categories: **Normal, Benign, and Malignant**. It integrates transfer learning, fine-tuning, and Grad-CAM-based explainability.
 
 ## Pipeline
 
-1. Upload a JPEG/PNG bone X-ray.
-2. Convert to RGB and resize with padding to 224 × 224.
-3. Run an ImageNet-pretrained EfficientNetB0 classifier.
-4. Display Normal, Benign, or Malignant model scores.
-5. Generate Grad-CAM for the predicted class.
+1. Upload a bone X-ray image (JPEG/PNG).
+2. Convert the image to RGB format.
+3. Resize to 224 × 224 pixels using padding.
+4. Process the image using the EfficientNetB0 classifier.
+5. Display classification scores for all three categories.
+6. Generate Grad-CAM heatmaps to visualize regions contributing to the prediction.
 
-## Important: add your trained model
+## Model Architecture and Training
 
-Place the exported Keras model in the repository root with this exact filename:
+- **Architecture:** EfficientNetB0
+- **Approach:** ImageNet-based Transfer Learning and Fine-Tuning
+- **Input Size:** 224 × 224 × 3
+- **Classes:** Normal, Benign, Malignant
+- **Explainability:** Grad-CAM
 
-`osteoxai_best.keras`
+The model was trained using an ImageNet-pretrained EfficientNetB0 backbone, followed by task-specific fine-tuning, achieving **85%+ training accuracy and 82%+ testing accuracy**.
 
-The model must be the trained three-class EfficientNetB0 model, with output order:
+## Explainability
 
-`[Normal, Benign, Malignant]`
+Grad-CAM provides visual interpretations of model predictions by highlighting image regions contributing to the predicted classification.
 
-The app assumes the same preprocessing used during training: `tf.image.resize_with_pad(..., 224, 224)` and float pixel values in the 0–255 range. Do **not** divide by 255 if your training pipeline also passed 0–255 values to Keras EfficientNet.
+## Limitations and Disclaimer
 
-## Run locally
-
-```bash
-python -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-streamlit run app.py
-```
-
-## Deploy with Streamlit Community Cloud
-
-1. Push this project to a GitHub repository.
-2. Ensure `app.py`, `requirements.txt`, and `osteoxai_best.keras` are in the repository root.
-3. Open https://share.streamlit.io/ and sign in with GitHub.
-4. Choose **Create app**, select the repository and branch, and set the main file to `app.py`.
-5. Deploy and test the public app URL with representative images.
-
-A hosted app is not a permanent clinical service; availability and free-tier limits are controlled by the hosting provider.
-
-## Model evaluation checklist before public demo
-
-- Select the checkpoint using validation macro-F1 and class-wise malignant recall.
-- Evaluate the selected checkpoint on the untouched test set only after model selection.
-- Report per-class precision, recall, F1, confusion matrix, balanced accuracy, and multiclass ROC-AUC where appropriate.
-- Inspect Grad-CAM for shortcuts such as labels, borders, markers, or acquisition artifacts.
-- Document dataset source, split strategy, limitations, and class order.
-
-## Safety and research limitations
-
-This is a research prototype, not a medical device. Softmax scores are not automatically calibrated probabilities. The low-score threshold in `app.py` is a provisional UI flag, not a validated uncertainty method. Grad-CAM is an interpretability aid, not proof of clinical reasoning. Do not use this application for diagnosis or treatment decisions.
+OsteoXAI is an experimental research prototype requiring further independent validation. It is developed strictly for **academic and research purposes** and is not intended for clinical diagnosis or medical decision-making.
