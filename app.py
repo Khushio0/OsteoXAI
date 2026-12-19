@@ -3,10 +3,11 @@ import streamlit as st
 import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from matplotlib.path import Path as MplPath
 import requests
 
 from PIL import Image
-from io import BytesIO
 from pathlib import Path
 
 # =========================================================
@@ -21,7 +22,6 @@ st.set_page_config(
 )
 
 ROOT = Path(__file__).parent
-ASSETS = ROOT / "assets"
 
 CLASSES = ["Normal", "Benign", "Malignant"]
 
@@ -44,7 +44,22 @@ MODEL_CANDIDATES = [
 ]
 
 # =========================================================
-# 2. REAL BTXRD IMAGE RETRIEVAL
+# 2. HTML RENDERING HELPER
+# =========================================================
+
+def render_html(content):
+    """
+    Use Streamlit's dedicated HTML renderer.
+    Prevents HTML markup from appearing as visible text.
+    """
+    if hasattr(st, "html"):
+        st.html(content)
+    else:
+        st.markdown(content, unsafe_allow_html=True)
+
+
+# =========================================================
+# 3. ACTUAL BTXRD IMAGE RETRIEVAL
 # =========================================================
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -85,7 +100,6 @@ def get_btxrd_samples():
             for item in rows:
 
                 row = item.get("row", {})
-
                 image_data = row.get("image")
 
                 if not isinstance(image_data, dict):
@@ -102,13 +116,10 @@ def get_btxrd_samples():
 
                 if malignant == 1:
                     category = "Malignant"
-
                 elif benign == 1:
                     category = "Benign"
-
                 elif tumor == 0:
                     category = "Normal"
-
                 else:
                     continue
 
@@ -123,10 +134,7 @@ def get_btxrd_samples():
 
                     samples[category] = image_response.content
 
-            if all(
-                value is not None
-                for value in samples.values()
-            ):
+            if all(v is not None for v in samples.values()):
                 break
 
         except Exception:
@@ -136,7 +144,7 @@ def get_btxrd_samples():
 
 
 # =========================================================
-# 3. THEME AND STYLING
+# 4. GRAPHITE / CHARCOAL THEME
 # =========================================================
 
 st.markdown("""
@@ -154,14 +162,12 @@ st.markdown("""
     --muted: #A5ACAA;
 }
 
-html, body, [data-testid="stAppViewContainer"] {
-    background: #111315 !important;
-    color: var(--white) !important;
-    font-family: 'DM Sans', sans-serif !important;
-}
-
+html, body,
+[data-testid="stAppViewContainer"],
 [data-testid="stMain"] {
     background: #111315 !important;
+    color: #F0F2F1 !important;
+    font-family: 'DM Sans', sans-serif !important;
 }
 
 [data-testid="stHeader"] {
@@ -176,7 +182,7 @@ html, body, [data-testid="stAppViewContainer"] {
 
 h1, h2, h3, h4 {
     font-family: 'Manrope', sans-serif !important;
-    color: var(--white) !important;
+    color: #F0F2F1 !important;
     letter-spacing: -0.5px;
 }
 
@@ -245,8 +251,9 @@ hr {
     background: #1B1F22;
     border: 1px solid #3A4144;
     border-radius: 12px;
-    padding: 18px;
-    min-height: 145px;
+    padding: 20px;
+    min-height: 150px;
+    margin-bottom: 10px;
 }
 
 .class-name {
@@ -254,6 +261,8 @@ hr {
     font-size: 23px;
     font-weight: 800;
     color: #F0F2F1;
+    margin-top: 12px;
+    margin-bottom: 8px;
 }
 
 .class-caption {
@@ -305,6 +314,7 @@ hr {
 
 [data-testid="stImage"] img {
     border-radius: 9px;
+    border: 1px solid #343A3D;
 }
 
 [data-testid="stTabs"] button {
@@ -320,11 +330,11 @@ hr {
     border-radius: 9px;
 }
 
-footer {
-    visibility: hidden;
+[data-testid="stRadio"] label {
+    color: #D8DFDA !important;
 }
 
-#MainMenu {
+footer, #MainMenu {
     visibility: hidden;
 }
 
@@ -333,7 +343,196 @@ footer {
 
 
 # =========================================================
-# 4. MODEL LOADING
+# 5. ORIGINAL MEDICAL-IMAGING HERO VISUAL
+# =========================================================
+
+def create_hero_visual():
+
+    fig, ax = plt.subplots(figsize=(7, 5))
+
+    fig.patch.set_facecolor("#191D20")
+    ax.set_facecolor("#191D20")
+
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 7)
+    ax.axis("off")
+
+    # Outer frame
+    frame = patches.FancyBboxPatch(
+        (0.2, 0.2), 9.6, 6.6,
+        boxstyle="round,pad=0.15",
+        linewidth=1.1,
+        edgecolor="#46534E",
+        facecolor="#1A2221"
+    )
+
+    ax.add_patch(frame)
+
+    # Central radiograph viewing area
+    viewer = patches.FancyBboxPatch(
+        (3.3, 0.8), 3.4, 5.3,
+        boxstyle="round,pad=0.12",
+        linewidth=1.2,
+        edgecolor="#71877B",
+        facecolor="#111718"
+    )
+
+    ax.add_patch(viewer)
+
+    # Stylized long-bone silhouette
+    bone_vertices = [
+        (4.45, 5.5),
+        (4.05, 5.75),
+        (3.9, 5.3),
+        (4.1, 4.5),
+        (4.45, 3.7),
+        (4.65, 3.1),
+        (4.35, 2.3),
+        (4.05, 1.5),
+        (4.45, 1.15),
+        (5.1, 1.4),
+        (5.4, 2.3),
+        (5.1, 3.2),
+        (5.4, 4.1),
+        (5.7, 5.0),
+        (5.35, 5.7),
+        (4.85, 5.8),
+        (4.45, 5.5)
+    ]
+
+    bone_codes = [
+        MplPath.MOVETO,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CURVE3,
+        MplPath.CLOSEPOLY
+    ]
+
+    bone = patches.PathPatch(
+        MplPath(bone_vertices, bone_codes),
+        facecolor="#B9C9C0",
+        edgecolor="#D9E6DF",
+        linewidth=1.5,
+        alpha=0.88
+    )
+
+    ax.add_patch(bone)
+
+    # Illustrative region of interest
+    lesion = patches.Ellipse(
+        (5.05, 3.65),
+        0.85,
+        1.0,
+        angle=-20,
+        facecolor="#D68B87",
+        edgecolor="#F0B4A8",
+        linewidth=1.5,
+        alpha=0.65
+    )
+
+    ax.add_patch(lesion)
+
+    # Dashed attention region
+    attention = patches.Ellipse(
+        (5.05, 3.65),
+        1.25,
+        1.45,
+        angle=-20,
+        fill=False,
+        edgecolor="#E5A59D",
+        linewidth=1.5,
+        linestyle="--"
+    )
+
+    ax.add_patch(attention)
+
+    # Feature connection lines
+    connections = [
+        ((1.4, 5.5), (4.2, 4.8)),
+        ((1.4, 3.5), (4.2, 3.5)),
+        ((1.4, 1.5), (4.1, 2.3)),
+        ((8.6, 5.5), (5.8, 4.8)),
+        ((8.6, 3.5), (5.9, 3.5)),
+        ((8.6, 1.5), (5.9, 2.3))
+    ]
+
+    for start, end in connections:
+
+        ax.plot(
+            [start[0], end[0]],
+            [start[1], end[1]],
+            color="#83B99C",
+            linewidth=1.0,
+            alpha=0.75
+        )
+
+        ax.scatter(
+            [start[0]],
+            [start[1]],
+            color="#A5CEB6",
+            s=28,
+            zorder=5
+        )
+
+    # Labels
+    labels = [
+        (0.55, 5.85, "IMAGE INPUT"),
+        (0.55, 3.85, "FEATURE MAP"),
+        (0.55, 1.1, "X-RAY DATA"),
+        (7.75, 5.85, "AI ANALYSIS"),
+        (7.75, 3.85, "ATTENTION"),
+        (7.75, 1.1, "OUTPUT")
+    ]
+
+    for x, y, label in labels:
+
+        ax.text(
+            x, y, label,
+            fontsize=7.5,
+            color="#B3C8BD",
+            fontweight="bold",
+            family="sans-serif"
+        )
+
+    ax.text(
+        5,
+        6.45,
+        "RADIOGRAPHIC INTELLIGENCE",
+        ha="center",
+        fontsize=9,
+        color="#9CC6AD",
+        fontweight="bold",
+        family="sans-serif"
+    )
+
+    ax.text(
+        5,
+        0.45,
+        "DEEP LEARNING  ·  MEDICAL IMAGING  ·  EXPLAINABLE AI",
+        ha="center",
+        fontsize=7,
+        color="#A9B8B0"
+    )
+
+    plt.tight_layout(pad=0.2)
+
+    return fig
+
+
+# =========================================================
+# 6. MODEL LOADING
 # =========================================================
 
 @st.cache_resource
@@ -352,7 +551,7 @@ def load_model():
 
 
 # =========================================================
-# 5. IMAGE PREPROCESSING
+# 7. IMAGE PREPROCESSING
 # =========================================================
 
 def preprocess_image(image):
@@ -371,7 +570,7 @@ def preprocess_image(image):
 
 
 # =========================================================
-# 6. GRAD-CAM
+# 8. GRAD-CAM
 # =========================================================
 
 def generate_gradcam(model, image_tensor, class_index):
@@ -393,10 +592,7 @@ def generate_gradcam(model, image_tensor, class_index):
 
             for layer in reversed(model.layers):
 
-                if isinstance(
-                    layer,
-                    tf.keras.Model
-                ):
+                if isinstance(layer, tf.keras.Model):
 
                     for sublayer in reversed(layer.layers):
 
@@ -506,7 +702,7 @@ def show_gradcam(image, heatmap):
 
 
 # =========================================================
-# 7. NAVIGATION
+# 9. NAVIGATION
 # =========================================================
 
 if "page" not in st.session_state:
@@ -516,15 +712,14 @@ left, right = st.columns([2, 1])
 
 with left:
 
-    st.markdown("""
+    render_html("""
     <div class="brand">
         OSTEO<span>XAI</span>
     </div>
-
     <div class="brand-sub">
         BONE TUMOR CLASSIFICATION INTELLIGENCE
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 with right:
 
@@ -542,17 +737,16 @@ with right:
 
     st.session_state.page = selected_page
 
-st.markdown("<hr>", unsafe_allow_html=True)
+st.divider()
 
 
 # =========================================================
-# 8. HOME PAGE
+# 10. HOME PAGE
 # =========================================================
 
 if st.session_state.page == "Home":
 
-    # Load actual dataset images
-    with st.spinner("Loading reference radiographs..."):
+    with st.spinner("Loading actual BTXRD reference radiographs..."):
         btxrd_samples = get_btxrd_samples()
 
     hero_left, hero_right = st.columns(
@@ -562,21 +756,16 @@ if st.session_state.page == "Home":
 
     with hero_left:
 
-        st.markdown(
-            '<div class="eyebrow">'
-            'AI-POWERED MEDICAL IMAGE RESEARCH'
-            '</div>',
-            unsafe_allow_html=True
-        )
+        render_html("""
+        <div class="eyebrow">
+            AI-POWERED MEDICAL IMAGE RESEARCH
+        </div>
 
-        st.markdown("""
         <div class="hero-title">
             See Beyond<br>
             the <span>Image.</span>
         </div>
-        """, unsafe_allow_html=True)
 
-        st.markdown("""
         <div class="hero-text">
             An explainable deep learning research prototype
             focused on three-class bone tumor classification.
@@ -584,17 +773,16 @@ if st.session_state.page == "Home":
             categories through AI-based predictions and
             visual explanations.
         </div>
-        """, unsafe_allow_html=True)
+        """)
 
         st.write("")
 
-        st.markdown(
-            '<div class="eyebrow">'
-            'EFFICIENTNETB0 &nbsp; | &nbsp; '
-            'TRANSFER LEARNING &nbsp; | &nbsp; GRAD-CAM'
-            '</div>',
-            unsafe_allow_html=True
-        )
+        render_html("""
+        <div class="eyebrow">
+            EFFICIENTNETB0 &nbsp; | &nbsp;
+            TRANSFER LEARNING &nbsp; | &nbsp; GRAD-CAM
+        </div>
+        """)
 
         st.write("")
 
@@ -605,37 +793,24 @@ if st.session_state.page == "Home":
 
     with hero_right:
 
-        st.markdown(
-            '<div class="eyebrow">'
-            'RADIOGRAPHIC INTELLIGENCE'
-            '</div>',
-            unsafe_allow_html=True
+        render_html("""
+        <div class="eyebrow">
+            RADIOGRAPHIC INTELLIGENCE
+        </div>
+        """)
+
+        hero_fig = create_hero_visual()
+
+        st.pyplot(
+            hero_fig,
+            use_container_width=True
         )
 
-        hero_image = (
-            btxrd_samples.get("Malignant")
-            or btxrd_samples.get("Benign")
-            or btxrd_samples.get("Normal")
-        )
+        plt.close(hero_fig)
 
-        if hero_image:
+    st.divider()
 
-            st.image(
-                hero_image,
-                use_container_width=True,
-                caption="BTXRD bone X-ray reference radiograph"
-            )
-
-        else:
-
-            st.warning(
-                "Reference radiographs are temporarily "
-                "unavailable. Please refresh the application."
-            )
-
-    st.markdown("<hr>", unsafe_allow_html=True)
-
-    # THREE CLASS SECTION
+    # CLASSIFICATION SECTION
 
     st.markdown("## Three-Class Classification")
 
@@ -649,7 +824,7 @@ if st.session_state.page == "Home":
 
         with col:
 
-            st.markdown(
+            render_html(
                 f"""
                 <div class="class-card"
                      style="border-top:3px solid {COLORS[name]};">
@@ -667,19 +842,28 @@ if st.session_state.page == "Home":
                     </div>
 
                 </div>
-                """,
-                unsafe_allow_html=True
+                """
             )
 
             image_data = btxrd_samples.get(name)
 
             if image_data:
 
-                st.image(
-                    image_data,
-                    use_container_width=True,
-                    caption=f"Actual BTXRD {name} radiograph"
-                )
+                try:
+
+                    st.image(
+                        Image.open(
+                            __import__("io").BytesIO(image_data)
+                        ),
+                        use_container_width=True,
+                        caption=f"Actual BTXRD {name} radiograph"
+                    )
+
+                except Exception:
+
+                    st.warning(
+                        f"{name} image could not be displayed."
+                    )
 
             else:
 
@@ -687,7 +871,7 @@ if st.session_state.page == "Home":
                     f"{name} reference image unavailable."
                 )
 
-    st.markdown("<hr>", unsafe_allow_html=True)
+    st.divider()
 
     # WORKFLOW
 
@@ -729,7 +913,7 @@ if st.session_state.page == "Home":
 
         with col:
 
-            st.markdown(
+            render_html(
                 f"""
                 <div class="panel" style="min-height:155px;">
 
@@ -746,20 +930,23 @@ if st.session_state.page == "Home":
                     </p>
 
                 </div>
-                """,
-                unsafe_allow_html=True
+                """
             )
 
-    st.markdown("<hr>", unsafe_allow_html=True)
+    st.divider()
 
     # PROJECT SUMMARY
 
-    st.markdown("### Research Prototype")
-
-    st.markdown("""
+    render_html("""
     <div class="panel">
 
-        <h3>Explainable Bone Tumor Classification</h3>
+        <div class="eyebrow">
+            RESEARCH PROTOTYPE
+        </div>
+
+        <h3>
+            Explainable Bone Tumor Classification
+        </h3>
 
         <p>
             EfficientNetB0 · Transfer Learning ·
@@ -772,11 +959,11 @@ if st.session_state.page == "Home":
         </p>
 
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 
 # =========================================================
-# 9. ANALYZE X-RAY PAGE
+# 11. ANALYZE X-RAY PAGE
 # =========================================================
 
 elif st.session_state.page == "Analyze X-ray":
@@ -820,7 +1007,7 @@ elif st.session_state.page == "Analyze X-ray":
 
             st.markdown("### Image Information")
 
-            st.markdown("""
+            render_html("""
             <div class="panel">
 
                 <p>Input resolution: 224 × 224</p>
@@ -829,7 +1016,7 @@ elif st.session_state.page == "Analyze X-ray":
                 <p>Output: Three Classes</p>
 
             </div>
-            """, unsafe_allow_html=True)
+            """)
 
         if st.button(
             "Run Classification",
@@ -868,9 +1055,7 @@ elif st.session_state.page == "Analyze X-ray":
 
                         probabilities = exp / exp.sum()
 
-                    index = int(
-                        np.argmax(probabilities)
-                    )
+                    index = int(np.argmax(probabilities))
 
                     st.session_state.result = {
                         "image": image,
@@ -890,7 +1075,7 @@ elif st.session_state.page == "Analyze X-ray":
 
         result = st.session_state.result
 
-        st.markdown("<hr>", unsafe_allow_html=True)
+        st.divider()
 
         st.markdown("## Classification Result")
 
@@ -900,7 +1085,7 @@ elif st.session_state.page == "Analyze X-ray":
             result["probabilities"][result["index"]] * 100
         )
 
-        st.markdown(
+        render_html(
             f"""
             <div class="panel"
                  style="border-left:4px solid {COLORS[name]};">
@@ -924,8 +1109,7 @@ elif st.session_state.page == "Analyze X-ray":
                 </p>
 
             </div>
-            """,
-            unsafe_allow_html=True
+            """
         )
 
         st.markdown("### Class Probability Distribution")
@@ -955,7 +1139,7 @@ elif st.session_state.page == "Analyze X-ray":
 
             with col:
 
-                st.markdown(
+                render_html(
                     f"""
                     <div class="metric-card">
 
@@ -971,11 +1155,10 @@ elif st.session_state.page == "Analyze X-ray":
                         </h2>
 
                     </div>
-                    """,
-                    unsafe_allow_html=True
+                    """
                 )
 
-        st.markdown("<hr>", unsafe_allow_html=True)
+        st.divider()
 
         st.markdown("## Grad-CAM Visual Explanation")
 
@@ -1003,14 +1186,14 @@ elif st.session_state.page == "Analyze X-ray":
 
 
 # =========================================================
-# 10. ABOUT PAGE
+# 12. ABOUT PAGE
 # =========================================================
 
 elif st.session_state.page == "About":
 
     st.markdown("## About OsteoXAI")
 
-    st.markdown("""
+    render_html("""
     <div class="panel">
 
         <div class="eyebrow">
@@ -1034,7 +1217,7 @@ elif st.session_state.page == "About":
         </p>
 
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
     st.markdown("### Model Components")
 
@@ -1065,7 +1248,7 @@ elif st.session_state.page == "About":
 
         with col:
 
-            st.markdown(
+            render_html(
                 f"""
                 <div class="panel">
 
@@ -1078,8 +1261,7 @@ elif st.session_state.page == "About":
                     <p>{description}</p>
 
                 </div>
-                """,
-                unsafe_allow_html=True
+                """
             )
 
     st.markdown("### Classification Categories")
@@ -1097,13 +1279,16 @@ elif st.session_state.page == "About":
 
 
 # =========================================================
-# 11. FOOTER
+# 13. FOOTER
 # =========================================================
 
-st.markdown("<hr>", unsafe_allow_html=True)
+st.divider()
 
-st.markdown("""
-<div style="text-align:center;padding:20px;">
+render_html("""
+<div style="
+    text-align:center;
+    padding:20px;
+">
 
     <div class="brand" style="font-size:23px;">
         OSTEO<span>XAI</span>
@@ -1126,6 +1311,7 @@ st.markdown("""
     </p>
 
 </div>
-""", unsafe_allow_html=True)
+""")
 
 
+      
