@@ -2,6 +2,7 @@ import streamlit as st
 import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
+import requests
 
 from PIL import Image
 from pathlib import Path
@@ -12,8 +13,8 @@ from pathlib import Path
 # =========================================================
 
 st.set_page_config(
-    page_title="OsteoXAI | Bone Tumour Intelligence",
-    page_icon="O",
+    page_title="OsteoXAI | Bone Tumor Intelligence",
+    page_icon="🩻",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -37,19 +38,100 @@ DESCRIPTIONS = {
 MODEL_CANDIDATES = [
     ROOT / "osteoxai_best.keras",
     ROOT / "models" / "osteoxai_best.keras",
-    ROOT / "model" / "osteoxai_best.keras",
-    ROOT / "assets" / "osteoxai_best.keras"
-]
-
-HERO_CANDIDATES = [
-    ROOT / "osteoxai_hero_visual.png",
-    ROOT / "assets" / "osteoxai_hero_visual.png",
-    ROOT / "images" / "osteoxai_hero_visual.png"
+    ROOT / "model" / "osteoxai_best.keras"
 ]
 
 
 # =========================================================
-# 2. THEME AND STYLING
+# 2. ONLINE REFERENCE X-RAY IMAGE RETRIEVAL
+# =========================================================
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_reference_samples():
+
+    dataset_id = "MedOtter/" + "BT" + "XRD"
+
+    samples = {
+        "Normal": None,
+        "Benign": None,
+        "Malignant": None
+    }
+
+    api_url = "https://datasets-server.huggingface.co/rows"
+
+    for offset in range(0, 3746, 100):
+
+        try:
+            response = requests.get(
+                api_url,
+                params={
+                    "dataset": dataset_id,
+                    "config": "default",
+                    "split": "train",
+                    "offset": offset,
+                    "length": 100
+                },
+                timeout=35
+            )
+
+            response.raise_for_status()
+
+            rows = response.json().get("rows", [])
+
+            if not rows:
+                break
+
+            for item in rows:
+
+                row = item.get("row", {})
+                image_data = row.get("image")
+
+                if not isinstance(image_data, dict):
+                    continue
+
+                image_url = image_data.get("src")
+
+                if not image_url:
+                    continue
+
+                tumor = int(row.get("tumor") or 0)
+                benign = int(row.get("benign") or 0)
+                malignant = int(row.get("malignant") or 0)
+
+                if malignant == 1:
+                    category = "Malignant"
+
+                elif benign == 1:
+                    category = "Benign"
+
+                elif tumor == 0:
+                    category = "Normal"
+
+                else:
+                    continue
+
+                if samples[category] is None:
+
+                    image_response = requests.get(
+                        image_url,
+                        timeout=30
+                    )
+
+                    image_response.raise_for_status()
+
+                    samples[category] = image_response.content
+
+            if all(value is not None for value in samples.values()):
+                break
+
+        except Exception:
+            continue
+
+    return samples
+
+
+# =========================================================
+# 3. THEME AND STYLING
 # =========================================================
 
 st.markdown("""
@@ -126,7 +208,6 @@ hr {
     font-size: 10px;
     letter-spacing: 3px;
     font-weight: 700;
-    margin-bottom: 12px;
 }
 
 .hero-title {
@@ -136,7 +217,6 @@ hr {
     letter-spacing: -2.5px;
     font-weight: 800;
     color: #F2F4F3;
-    margin: 18px 0;
 }
 
 .hero-title span {
@@ -145,7 +225,7 @@ hr {
 
 .hero-text {
     color: #B4BCB8;
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.9;
 }
 
@@ -235,8 +315,15 @@ hr {
     border-radius: 9px;
 }
 
-.stRadio > div {
-    gap: 10px;
+[data-testid="stMetric"] {
+    background: #1B2022;
+    border: 1px solid #394143;
+    border-radius: 10px;
+    padding: 15px;
+}
+
+[data-testid="stMetricValue"] {
+    color: #83B99C !important;
 }
 
 footer {
@@ -252,10 +339,10 @@ footer {
 
 
 # =========================================================
-# 3. MODEL LOADING
+# 4. MODEL LOADING
 # =========================================================
 
-@st.cache_resource(show_spinner=False)
+@st.cache_resource
 def load_model():
 
     for path in MODEL_CANDIDATES:
@@ -263,21 +350,20 @@ def load_model():
         if path.exists():
 
             try:
-                model = tf.keras.models.load_model(
+                return tf.keras.models.load_model(
                     str(path),
                     compile=False
                 )
 
-                return model, str(path)
-
             except Exception as error:
-                return None, f"Model loading error: {error}"
+                st.error(f"Unable to load model: {error}")
+                return None
 
-    return None, "Model file not found."
+    return None
 
 
 # =========================================================
-# 4. IMAGE PREPROCESSING
+# 5. IMAGE PREPROCESSING
 # =========================================================
 
 def preprocess_image(image):
@@ -292,429 +378,181 @@ def preprocess_image(image):
         224
     )
 
-    # Keep 0-255 pixel range.
-    # This matches the training preprocessing described
-    # for the current OsteoXAI model.
+    # Keep pixel values in the 0–255 range,
+    # matching the model's training preprocessing.
 
     return tf.expand_dims(array, axis=0)
 
 
 # =========================================================
-# 5. MODEL PREDICTION
+# 6. GRAD-CAM
 # =========================================================
 
-def get_probabilities(model, tensor):
+def generate_gradcam(model, image_tensor, class_index):
 
-    output = model(
-        tensor,
-        training=False
-    )
+    try:
 
-    output = np.asarray(output)[0].astype("float64")
+        # First, look for EfficientNet as a nested model.
+        backbone = None
+        backbone_index = None
 
-    if output.size != len(CLASSES):
-        raise ValueError(
-            f"Expected {len(CLASSES)} outputs, "
-            f"but the model returned {output.size}."
-        )
+        for index, layer in enumerate(model.layers):
 
-    # Convert logits to probabilities if necessary.
+            if isinstance(layer, tf.keras.Model):
 
-    if (
-        np.any(output < 0)
-        or not np.isclose(
-            np.sum(output),
-            1.0,
-            atol=0.01
-        )
-    ):
+                if "efficientnet" in layer.name.lower():
 
-        shifted = output - np.max(output)
+                    backbone = layer
+                    backbone_index = index
+                    break
 
-        exp_values = np.exp(shifted)
+        # Nested EfficientNet Grad-CAM.
+        if backbone is not None:
 
-        output = exp_values / np.sum(exp_values)
+            target_layer = None
 
-    else:
+            for layer in reversed(backbone.layers):
 
-        output = output / np.sum(output)
+                if isinstance(layer, tf.keras.layers.Conv2D):
+                    target_layer = layer
+                    break
 
-    return output
+            if target_layer is None:
+                return None
 
-
-# =========================================================
-# 6. GRAD-CAM UTILITIES
-# =========================================================
-
-def find_last_conv_layer(model):
-
-    """
-    Recursively locate the final Conv2D layer.
-
-    Supports:
-    1. A flat functional model.
-    2. A nested EfficientNetB0 backbone.
-    3. Nested Keras models.
-    """
-
-    for layer in reversed(model.layers):
-
-        if isinstance(layer, tf.keras.layers.Conv2D):
-            return layer
-
-        if isinstance(layer, tf.keras.Model):
-
-            found = find_last_conv_layer(layer)
-
-            if found is not None:
-                return found
-
-    return None
-
-
-def find_backbone(model):
-
-    """
-    Find the nested feature-extraction model.
-
-    The backbone is selected using the presence
-    of convolutional layers.
-    """
-
-    candidates = []
-
-    for index, layer in enumerate(model.layers):
-
-        if isinstance(layer, tf.keras.Model):
-
-            conv_layers = [
-                item for item in layer.layers
-                if isinstance(item, tf.keras.layers.Conv2D)
-            ]
-
-            if conv_layers:
-
-                candidates.append(
-                    (index, layer)
-                )
-
-    if not candidates:
-        return None, None
-
-    # Select the nested model with the largest
-    # number of convolutional layers.
-
-    candidates.sort(
-        key=lambda item: len([
-            layer for layer in item[1].layers
-            if isinstance(layer, tf.keras.layers.Conv2D)
-        ]),
-        reverse=True
-    )
-
-    return candidates[0]
-
-
-# =========================================================
-# 7. GRAD-CAM FOR NESTED EFFICIENTNET MODELS
-# =========================================================
-
-def gradcam_nested_model(
-    model,
-    image_tensor,
-    class_index
-):
-
-    backbone_index, backbone = find_backbone(model)
-
-    if backbone is None:
-        raise ValueError(
-            "No nested CNN backbone was detected."
-        )
-
-    target_layer = find_last_conv_layer(backbone)
-
-    if target_layer is None:
-        raise ValueError(
-            "No convolutional layer was found inside the backbone."
-        )
-
-    # Obtain the input tensor connected to the outer model.
-
-    inbound_node = backbone._inbound_nodes[0]
-
-    external_input = inbound_node.input_tensors
-
-    if isinstance(external_input, (list, tuple)):
-        external_input = external_input[0]
-
-    # Model from original input to backbone input.
-
-    prefix_model = tf.keras.Model(
-        inputs=model.inputs,
-        outputs=external_input
-    )
-
-    # Model from backbone input to:
-    # 1. Last convolutional feature maps
-    # 2. Backbone output
-
-    feature_model = tf.keras.Model(
-        inputs=backbone.input,
-        outputs=[
-            target_layer.output,
-            backbone.output
-        ]
-    )
-
-    with tf.GradientTape() as tape:
-
-        prefix_output = prefix_model(
-            image_tensor,
-            training=False
-        )
-
-        if isinstance(prefix_output, (list, tuple)):
-            prefix_output = prefix_output[0]
-
-        conv_output, backbone_output = feature_model(
-            prefix_output,
-            training=False
-        )
-
-        x = backbone_output
-
-        # Replay the classification head after the backbone.
-
-        for layer in model.layers[backbone_index + 1:]:
-
-            if isinstance(layer, tf.keras.layers.InputLayer):
-                continue
-
-            x = layer(
-                x,
-                training=False
+            feature_model = tf.keras.Model(
+                inputs=backbone.inputs,
+                outputs=[
+                    target_layer.output,
+                    backbone.output
+                ]
             )
 
-        predictions = x
+            with tf.GradientTape() as tape:
 
-        loss = predictions[:, class_index]
+                conv_output, features = feature_model(
+                    image_tensor,
+                    training=False
+                )
 
-    gradients = tape.gradient(
-        loss,
-        conv_output
-    )
+                x = features
 
-    if gradients is None:
-        raise ValueError(
-            "Gradients could not be calculated for the selected layer."
+                # Pass extracted features through the
+                # remaining classification layers.
+                for layer in model.layers[backbone_index + 1:]:
+
+                    x = layer(x, training=False)
+
+                predictions = x
+
+                loss = predictions[:, class_index]
+
+            gradients = tape.gradient(
+                loss,
+                conv_output
+            )
+
+        else:
+
+            # Fallback for models where convolutional layers
+            # are directly part of the main model.
+            target_layer = None
+
+            for layer in reversed(model.layers):
+
+                if isinstance(layer, tf.keras.layers.Conv2D):
+                    target_layer = layer
+                    break
+
+            if target_layer is None:
+                return None
+
+            grad_model = tf.keras.Model(
+                inputs=model.inputs,
+                outputs=[
+                    target_layer.output,
+                    model.output
+                ]
+            )
+
+            with tf.GradientTape() as tape:
+
+                conv_output, predictions = grad_model(
+                    image_tensor,
+                    training=False
+                )
+
+                loss = predictions[:, class_index]
+
+            gradients = tape.gradient(
+                loss,
+                conv_output
+            )
+
+        if gradients is None:
+            return None
+
+        weights = tf.reduce_mean(
+            gradients,
+            axis=(0, 1, 2)
         )
 
-    weights = tf.reduce_mean(
-        gradients,
-        axis=(1, 2)
-    )
+        conv_output = conv_output[0]
 
-    feature_maps = conv_output
-
-    heatmap = tf.reduce_sum(
-        feature_maps * weights[:, tf.newaxis, tf.newaxis, :],
-        axis=-1
-    )
-
-    heatmap = tf.nn.relu(heatmap)
-
-    heatmap = heatmap[0]
-
-    maximum = tf.reduce_max(heatmap)
-
-    heatmap = heatmap / (maximum + tf.keras.backend.epsilon())
-
-    return heatmap.numpy()
-
-
-# =========================================================
-# 8. GRAD-CAM FOR FLAT MODELS
-# =========================================================
-
-def gradcam_flat_model(
-    model,
-    image_tensor,
-    class_index
-):
-
-    target_layer = find_last_conv_layer(model)
-
-    if target_layer is None:
-        raise ValueError(
-            "No Conv2D layer was found in the model."
+        heatmap = tf.reduce_sum(
+            conv_output * weights,
+            axis=-1
         )
 
-    grad_model = tf.keras.Model(
-        inputs=model.inputs,
-        outputs=[
-            target_layer.output,
-            model.output
-        ]
-    )
+        heatmap = tf.maximum(heatmap, 0)
 
-    with tf.GradientTape() as tape:
+        maximum = tf.reduce_max(heatmap)
 
-        conv_output, predictions = grad_model(
-            image_tensor,
-            training=False
-        )
+        heatmap = heatmap / (maximum + 1e-8)
 
-        loss = predictions[:, class_index]
-
-    gradients = tape.gradient(
-        loss,
-        conv_output
-    )
-
-    if gradients is None:
-        raise ValueError(
-            "The gradient calculation returned None."
-        )
-
-    weights = tf.reduce_mean(
-        gradients,
-        axis=(1, 2)
-    )
-
-    heatmap = tf.reduce_sum(
-        conv_output * weights[:, tf.newaxis, tf.newaxis, :],
-        axis=-1
-    )
-
-    heatmap = tf.nn.relu(heatmap)
-
-    heatmap = heatmap[0]
-
-    maximum = tf.reduce_max(heatmap)
-
-    heatmap = heatmap / (
-        maximum + tf.keras.backend.epsilon()
-    )
-
-    return heatmap.numpy()
-
-
-# =========================================================
-# 9. MAIN GRAD-CAM FUNCTION
-# =========================================================
-
-def generate_gradcam(
-    model,
-    image_tensor,
-    class_index
-):
-
-    errors = []
-
-    # First attempt: nested backbone.
-
-    try:
-
-        return gradcam_nested_model(
-            model,
-            image_tensor,
-            class_index
-        )
+        return heatmap.numpy()
 
     except Exception as error:
 
-        errors.append(
-            f"Nested model approach: {error}"
-        )
+        print("Grad-CAM error:", error)
 
-    # Second attempt: flat model.
+        return None
 
-    try:
-
-        return gradcam_flat_model(
-            model,
-            image_tensor,
-            class_index
-        )
-
-    except Exception as error:
-
-        errors.append(
-            f"Flat model approach: {error}"
-        )
-
-    raise RuntimeError(
-        "\n".join(errors)
-    )
-
-
-# =========================================================
-# 10. GRAD-CAM VISUALIZATION
-# =========================================================
 
 def show_gradcam(image, heatmap):
 
     if heatmap is None:
 
         st.warning(
-            "Grad-CAM could not be generated."
+            "Grad-CAM could not be generated "
+            "for this model configuration."
         )
 
         return
 
-    original = image.convert("RGB").resize(
-        (224, 224)
+    original = np.array(
+        image.resize((224, 224))
     )
-
-    original = np.asarray(original)
-
-    heatmap = np.asarray(
-        heatmap,
-        dtype=np.float32
-    )
-
-    heatmap = np.nan_to_num(
-        heatmap,
-        nan=0.0,
-        posinf=0.0,
-        neginf=0.0
-    )
-
-    heatmap = np.maximum(
-        heatmap,
-        0
-    )
-
-    if np.max(heatmap) > 0:
-
-        heatmap = heatmap / np.max(heatmap)
 
     heatmap = tf.image.resize(
         heatmap[..., np.newaxis],
         (224, 224)
     ).numpy().squeeze()
 
-    fig, ax = plt.subplots(
-        figsize=(8, 6)
-    )
+    fig, ax = plt.subplots(figsize=(8, 5))
 
     ax.imshow(original)
 
     ax.imshow(
         heatmap,
         cmap="jet",
-        alpha=0.42,
-        vmin=0,
-        vmax=1
+        alpha=0.4
     )
 
     ax.axis("off")
 
     fig.patch.set_facecolor("#191C1F")
     ax.set_facecolor("#191C1F")
-
-    plt.tight_layout(pad=0)
 
     st.pyplot(
         fig,
@@ -725,25 +563,7 @@ def show_gradcam(image, heatmap):
 
 
 # =========================================================
-# 11. HERO IMAGE
-# =========================================================
-
-def get_hero_image():
-
-    for path in HERO_CANDIDATES:
-
-        if path.exists():
-
-            try:
-                return Image.open(path).convert("RGB")
-            except Exception:
-                continue
-
-    return None
-
-
-# =========================================================
-# 12. NAVIGATION
+# 7. NAVIGATION
 # =========================================================
 
 if "page" not in st.session_state:
@@ -757,24 +577,21 @@ left, right = st.columns([2, 1])
 
 with left:
 
-    st.markdown("""
-    <div class="brand">
-        OSTEO<span>XAI</span>
-    </div>
+    st.markdown(
+        '<div class="brand">OSTEO<span>XAI</span></div>',
+        unsafe_allow_html=True
+    )
 
-    <div class="brand-sub">
-        BONE TUMOUR CLASSIFICATION INTELLIGENCE
-    </div>
-    """, unsafe_allow_html=True)
-
+    st.markdown(
+        '<div class="brand-sub">'
+        'BONE TUMOR CLASSIFICATION INTELLIGENCE'
+        '</div>',
+        unsafe_allow_html=True
+    )
 
 with right:
 
-    pages = [
-        "Home",
-        "Analyze X-ray",
-        "About"
-    ]
+    pages = ["Home", "Analyze X-ray", "About"]
 
     selected_page = st.radio(
         "Navigation",
@@ -786,15 +603,17 @@ with right:
 
     st.session_state.page = selected_page
 
-
 st.markdown("<hr>", unsafe_allow_html=True)
 
 
 # =========================================================
-# 13. HOME PAGE
+# 8. HOME PAGE
 # =========================================================
 
 if st.session_state.page == "Home":
+
+    with st.spinner("Loading reference radiographs..."):
+        reference_samples = get_reference_samples()
 
     hero_left, hero_right = st.columns(
         [1.1, 0.9],
@@ -805,37 +624,34 @@ if st.session_state.page == "Home":
 
         st.markdown(
             '<div class="eyebrow">'
-            'AI-POWERED BONE TUMOUR RESEARCH'
+            'AI-POWERED MEDICAL IMAGE RESEARCH'
             '</div>',
             unsafe_allow_html=True
         )
 
-        st.markdown("""
-        <div class="hero-title">
-            Decoding Bone<br>
-            <span>Tumours Through AI.</span>
-        </div>
-        """, unsafe_allow_html=True)
+        st.markdown(
+            """
+            <div class="hero-title">
+                See Beyond<br>
+                the <span>Image.</span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-        st.markdown("""
-        <div class="hero-text">
-
-            Explore bone tumour patterns through deep
-            learning-driven radiographic analysis.
-
-            OsteoXAI integrates EfficientNetB0-based
-            transfer learning, three-class classification
-            and Grad-CAM explainability to investigate
-            Normal, Benign and Malignant bone X-ray
-            categories.
-
-            From radiographic patterns to AI-driven insights.
-            Discover how deep learning interprets bone X-ray
-            images and visualizes the regions influencing
-            its predictions.
-
-        </div>
-        """, unsafe_allow_html=True)
+        st.markdown(
+            """
+            <div class="hero-text">
+                Harness deep learning to investigate bone tumour
+                patterns across Normal, Benign and Malignant
+                categories. OsteoXAI combines fine-tuned
+                EfficientNetB0 classification with Grad-CAM
+                visual explanations to explore image regions
+                influencing model predictions.
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
         st.write("")
 
@@ -852,9 +668,7 @@ if st.session_state.page == "Home":
         if st.button("Explore X-ray Analysis →"):
 
             st.session_state.page = "Analyze X-ray"
-
             st.rerun()
-
 
     with hero_right:
 
@@ -865,29 +679,32 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-        hero_image = get_hero_image()
+        hero_image = (
+            reference_samples.get("Malignant")
+            or reference_samples.get("Benign")
+            or reference_samples.get("Normal")
+        )
 
-        if hero_image is not None:
+        if hero_image:
 
             st.image(
                 hero_image,
-                use_container_width=True
+                use_container_width=True,
+                caption="Bone X-ray reference radiograph"
             )
 
         else:
 
             st.warning(
-                "Hero image not found. Add "
-                "osteoxai_hero_visual.png to the repository "
-                "root or assets folder."
+                "Reference radiographs are temporarily "
+                "unavailable. Please refresh the application."
             )
-
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
-    # THREE CLASS SECTION
+    # THREE-CLASS CLASSIFICATION
 
-    st.markdown("## Three-Class Classification")
+    st.header("Three-Class Classification")
 
     st.caption(
         "Three categories recognized by the OsteoXAI model."
@@ -899,34 +716,45 @@ if st.session_state.page == "Home":
 
         with col:
 
-            st.markdown(
-                f"""
-                <div class="class-card"
-                     style="border-top:3px solid {COLORS[name]};">
+            with st.container(border=True):
 
-                    <div class="eyebrow">
-                        BONE X-RAY CATEGORY
-                    </div>
+                st.markdown(
+                    '<div class="eyebrow">BONE X-RAY CATEGORY</div>',
+                    unsafe_allow_html=True
+                )
 
-                    <div class="class-name">
-                        {name}
-                    </div>
+                st.subheader(name)
 
-                    <div class="class-caption">
-                        {DESCRIPTIONS[name]}
-                    </div>
+                st.write(DESCRIPTIONS[name])
 
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
+                st.markdown(
+                    f'<div style="height:3px;'
+                    f'background:{COLORS[name]};'
+                    f'border-radius:5px;"></div>',
+                    unsafe_allow_html=True
+                )
 
+            image_data = reference_samples.get(name)
+
+            if image_data:
+
+                st.image(
+                    image_data,
+                    use_container_width=True,
+                    caption=f"{name} reference radiograph"
+                )
+
+            else:
+
+                st.warning(
+                    f"{name} reference image unavailable."
+                )
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
-    # WORKFLOW
+    # ANALYSIS WORKFLOW
 
-    st.markdown("## Analysis Workflow")
+    st.header("Analysis Workflow")
 
     st.caption(
         "From radiographic input to explainable model output."
@@ -964,87 +792,72 @@ if st.session_state.page == "Home":
 
         with col:
 
-            st.markdown(
-                f"""
-                <div class="panel" style="min-height:155px;">
+            with st.container(border=True):
 
-                    <div class="eyebrow">
-                        {number}
-                    </div>
+                st.markdown(
+                    f'<div class="eyebrow">{number}</div>',
+                    unsafe_allow_html=True
+                )
 
-                    <h3 style="font-size:19px;">
-                        {title}
-                    </h3>
+                st.subheader(title)
 
-                    <p style="font-size:13px;">
-                        {description}
-                    </p>
-
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
+                st.caption(description)
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
-    st.markdown("### Research Prototype")
+    # RESEARCH PROTOTYPE
 
-    st.markdown("""
-    <div class="panel">
+    st.subheader("Research Prototype")
 
-        <h3>Explainable Bone Tumour Classification</h3>
+    with st.container(border=True):
 
-        <p>
-            EfficientNetB0 · Transfer Learning ·
-            Three-Class Classification · Grad-CAM
-        </p>
+        st.markdown(
+            '<div class="eyebrow">EXPLAINABLE DEEP LEARNING</div>',
+            unsafe_allow_html=True
+        )
 
-        <p>
-            An academic research implementation for
-            exploring bone X-ray image classification.
-        </p>
+        st.subheader("Explainable Bone Tumor Classification")
 
-    </div>
-    """, unsafe_allow_html=True)
+        st.write(
+            "EfficientNetB0 · Transfer Learning · "
+            "Three-Class Classification · Grad-CAM"
+        )
+
+        st.write(
+            "An academic research implementation for exploring "
+            "bone X-ray image classification and visual "
+            "interpretability."
+        )
 
 
 # =========================================================
-# 14. ANALYZE X-RAY PAGE
+# 9. ANALYZE X-RAY PAGE
 # =========================================================
 
 elif st.session_state.page == "Analyze X-ray":
 
-    st.markdown("## Analyze Your X-ray")
+    st.header("Analyze Your X-ray")
 
     st.caption(
-        "Upload a bone X-ray image to explore model "
-        "predictions and visual explanations."
+        "Upload a bone X-ray image to explore predictions "
+        "and visual explanations."
     )
 
-    model, model_status = load_model()
+    model = load_model()
 
     if model is None:
 
         st.error(
-            f"Unable to load the model. {model_status}"
+            "Model not found. Place osteoxai_best.keras "
+            "in the repository root or models folder."
         )
-
-        st.info(
-            "Check that osteoxai_best.keras is uploaded "
-            "to the repository root, models folder, "
-            "model folder, or assets folder."
-        )
-
 
     uploaded = st.file_uploader(
         "Upload bone X-ray",
-        type=["jpg", "jpeg", "png"],
-        key="xray_uploader"
+        type=["jpg", "jpeg", "png"]
     )
 
-
-    if uploaded is not None:
+    if uploaded:
 
         try:
 
@@ -1062,19 +875,14 @@ elif st.session_state.page == "Analyze X-ray":
 
             with right:
 
-                st.markdown("### Image Information")
+                st.subheader("Image Information")
 
-                st.markdown("""
-                <div class="panel">
+                with st.container(border=True):
 
-                    <p>Input resolution: 224 × 224</p>
-                    <p>Architecture: EfficientNetB0</p>
-                    <p>Learning: Transfer Learning</p>
-                    <p>Output: Three Classes</p>
-
-                </div>
-                """, unsafe_allow_html=True)
-
+                    st.write("**Input resolution:** 224 × 224")
+                    st.write("**Architecture:** EfficientNetB0")
+                    st.write("**Learning:** Transfer Learning")
+                    st.write("**Output:** Three Classes")
 
             if st.button(
                 "Run Classification",
@@ -1084,23 +892,40 @@ elif st.session_state.page == "Analyze X-ray":
 
                 try:
 
-                    with st.spinner(
-                        "Analyzing radiograph..."
-                    ):
+                    with st.spinner("Analyzing radiograph..."):
 
                         tensor = preprocess_image(image)
 
-                        probabilities = get_probabilities(
-                            model,
-                            tensor
+                        output = model.predict(
+                            tensor,
+                            verbose=0
+                        )[0]
+
+                        probabilities = np.asarray(
+                            output,
+                            dtype=float
                         )
 
-                        index = int(
-                            np.argmax(probabilities)
-                        )
+                        # Convert logits to probabilities if needed.
+                        if (
+                            np.any(probabilities < 0)
+                            or not np.isclose(
+                                probabilities.sum(),
+                                1.0,
+                                atol=0.01
+                            )
+                        ):
+
+                            exp = np.exp(
+                                probabilities - np.max(probabilities)
+                            )
+
+                            probabilities = exp / exp.sum()
+
+                        index = int(np.argmax(probabilities))
 
                         st.session_state.result = {
-                            "image": image.copy(),
+                            "image": image,
                             "tensor": tensor,
                             "probabilities": probabilities,
                             "index": index,
@@ -1116,13 +941,10 @@ elif st.session_state.page == "Analyze X-ray":
         except Exception as error:
 
             st.error(
-                f"Unable to read the uploaded image: {error}"
+                f"Unable to read uploaded image: {error}"
             )
 
-
-    # =====================================================
-    # 15. CLASSIFICATION RESULTS
-    # =====================================================
+    # DISPLAY RESULTS
 
     if st.session_state.result is not None:
 
@@ -1130,7 +952,7 @@ elif st.session_state.page == "Analyze X-ray":
 
         st.markdown("<hr>", unsafe_allow_html=True)
 
-        st.markdown("## Classification Result")
+        st.header("Classification Result")
 
         name = result["class"]
 
@@ -1138,36 +960,32 @@ elif st.session_state.page == "Analyze X-ray":
             result["probabilities"][result["index"]] * 100
         )
 
-        st.markdown(
-            f"""
-            <div class="panel"
-                 style="border-left:4px solid {COLORS[name]};">
+        with st.container(border=True):
 
-                <div class="eyebrow">
-                    MODEL PREDICTION
-                </div>
+            st.markdown(
+                '<div class="eyebrow">MODEL PREDICTION</div>',
+                unsafe_allow_html=True
+            )
 
+            st.markdown(
+                f"""
                 <div style="
                     font-family:Manrope;
                     font-size:38px;
                     font-weight:800;
-                    color:{COLORS[name]};">
-
+                    color:{COLORS[name]};
+                ">
                     {name}
-
                 </div>
+                """,
+                unsafe_allow_html=True
+            )
 
-                <p>
-                    Model score: {confidence:.2f}%
-                </p>
+            st.write(
+                f"Model confidence: {confidence:.2f}%"
+            )
 
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-
-        st.markdown("### Class Probability Distribution")
+        st.subheader("Class Probability Distribution")
 
         chart_data = {
             "Class": CLASSES,
@@ -1184,7 +1002,6 @@ elif st.session_state.page == "Analyze X-ray":
             color="#83B99C"
         )
 
-
         cols = st.columns(3)
 
         for col, category, probability in zip(
@@ -1195,143 +1012,84 @@ elif st.session_state.page == "Analyze X-ray":
 
             with col:
 
-                st.markdown(
-                    f"""
-                    <div class="metric-card">
+                with st.container(border=True):
 
-                        <div class="eyebrow">
-                            {category.upper()}
-                        </div>
+                    st.markdown(
+                        f'<div class="eyebrow">'
+                        f'{category.upper()}'
+                        f'</div>',
+                        unsafe_allow_html=True
+                    )
 
+                    st.markdown(
+                        f"""
                         <h2 style="
-                            color:{COLORS[category]} !important;">
-
+                            color:{COLORS[category]} !important;
+                            text-align:center;
+                        ">
                             {probability * 100:.1f}%
-
                         </h2>
-
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-
-        # =================================================
-        # 16. GRAD-CAM EXPLANATION
-        # =================================================
+                        """,
+                        unsafe_allow_html=True
+                    )
 
         st.markdown("<hr>", unsafe_allow_html=True)
 
-        st.markdown("## Grad-CAM Visual Explanation")
+        st.header("Grad-CAM Visual Explanation")
 
         st.caption(
-            "The heatmap highlights image regions that "
-            "contribute to the selected model prediction. "
-            "It does not represent tumour segmentation "
-            "or a confirmed diagnostic boundary."
+            "The heatmap illustrates regions that influence "
+            "the model's prediction. It is not a confirmed "
+            "tumour segmentation or diagnostic boundary."
         )
 
-        try:
+        heatmap = generate_gradcam(
+            model,
+            result["tensor"],
+            result["index"]
+        )
 
-            with st.spinner(
-                "Generating Grad-CAM visualization..."
-            ):
-
-                heatmap = generate_gradcam(
-                    model,
-                    result["tensor"],
-                    result["index"]
-                )
-
-            if heatmap is not None:
-
-                show_gradcam(
-                    result["image"],
-                    heatmap
-                )
-
-                st.success(
-                    "Grad-CAM visualization generated."
-                )
-
-            else:
-
-                st.warning(
-                    "The model did not return a usable heatmap."
-                )
-
-        except Exception as error:
-
-            st.error(
-                "Grad-CAM could not be connected to this "
-                "model architecture."
-            )
-
-            with st.expander("Technical details"):
-
-                st.code(
-                    str(error)
-                )
-
-            st.info(
-                "The classification result may still be available. "
-                "Grad-CAM requires a differentiable connection "
-                "between the selected convolutional layer and "
-                "the model output."
-            )
-
+        show_gradcam(
+            result["image"],
+            heatmap
+        )
 
         st.warning(
-            "OsteoXAI is an academic research prototype. "
-            "Its predictions and visualizations are not "
-            "clinically validated and must not be used "
-            "for diagnosis or treatment decisions."
+            "OsteoXAI is a research prototype, not a "
+            "clinically validated diagnostic tool."
         )
-
-
-        if st.button("Clear Result"):
-
-            st.session_state.result = None
-
-            st.rerun()
 
 
 # =========================================================
-# 17. ABOUT PAGE
+# 10. ABOUT PAGE
 # =========================================================
 
 elif st.session_state.page == "About":
 
-    st.markdown("## About OsteoXAI")
+    st.header("About OsteoXAI")
 
-    st.markdown("""
-    <div class="panel">
+    with st.container(border=True):
 
-        <div class="eyebrow">
-            PROJECT OVERVIEW
-        </div>
+        st.markdown(
+            '<div class="eyebrow">PROJECT OVERVIEW</div>',
+            unsafe_allow_html=True
+        )
 
-        <h2>
-            Bone Tumour Classification Intelligence
-        </h2>
+        st.subheader("Bone Tumor Classification Intelligence")
 
-        <p>
-            OsteoXAI is an academic deep learning research
-            prototype designed to classify bone X-ray images
-            into Normal, Benign and Malignant categories.
-        </p>
+        st.write(
+            "OsteoXAI is an academic deep learning research "
+            "prototype designed to classify bone X-ray images "
+            "into Normal, Benign and Malignant categories."
+        )
 
-        <p>
-            The model uses EfficientNetB0-based transfer
-            learning and Grad-CAM visualization to explore
-            the image regions influencing its predictions.
-        </p>
+        st.write(
+            "The model uses EfficientNetB0-based transfer "
+            "learning and Grad-CAM visualization to explore "
+            "the image regions influencing its predictions."
+        )
 
-    </div>
-    """, unsafe_allow_html=True)
-
-
-    st.markdown("### Model Components")
+    st.subheader("Model Components")
 
     cols = st.columns(3)
 
@@ -1360,72 +1118,61 @@ elif st.session_state.page == "About":
 
         with col:
 
-            st.markdown(
-                f"""
-                <div class="panel">
+            with st.container(border=True):
 
-                    <div class="eyebrow">
-                        {number}
-                    </div>
+                st.markdown(
+                    f'<div class="eyebrow">{number}</div>',
+                    unsafe_allow_html=True
+                )
 
-                    <h3>{title}</h3>
+                st.subheader(title)
 
-                    <p>{description}</p>
+                st.caption(description)
 
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
-
-    st.markdown("### Classification Categories")
+    st.subheader("Classification Categories")
 
     for category in CLASSES:
 
-        st.markdown(
-            f"**{category}:** {DESCRIPTIONS[category]}"
-        )
+        with st.container(border=True):
 
+            st.markdown(
+                f"**{category}**"
+            )
+
+            st.write(DESCRIPTIONS[category])
 
     st.info(
-        "This application is intended for academic "
-        "research and demonstration, not clinical diagnosis."
+        "This application is intended for academic research "
+        "and demonstration, not clinical diagnosis, screening "
+        "or treatment decisions."
     )
 
 
 # =========================================================
-# 18. FOOTER
+# 11. FOOTER
 # =========================================================
 
 st.markdown("<hr>", unsafe_allow_html=True)
 
-st.markdown("""
-<div style="text-align:center;padding:20px;">
+st.markdown(
+    '<div class="brand" style="text-align:center;'
+    'font-size:23px;">OSTEO<span>XAI</span></div>',
+    unsafe_allow_html=True
+)
 
-    <div class="brand" style="font-size:23px;">
-        OSTEO<span>XAI</span>
-    </div>
+st.markdown(
+    '<div class="brand-sub" style="text-align:center;">'
+    'BONE TUMOR CLASSIFICATION INTELLIGENCE'
+    '</div>',
+    unsafe_allow_html=True
+)
 
-    <div class="brand-sub">
-        BONE TUMOUR CLASSIFICATION INTELLIGENCE
-    </div>
+st.caption(
+    "Academic Research Prototype · Explainable Deep Learning"
+)
 
-    <p style="font-size:11px;margin-top:18px;">
-        Academic Research Prototype · Explainable Deep Learning
-    </p>
+st.caption(
+    "Not intended for clinical diagnosis."
+)
 
-    <p style="font-size:10px;color:#858E89;">
-        For research and educational purposes only.
-    </p>
-
-    <p style="font-size:10px;color:#858E89;">
-        Not intended for clinical diagnosis.
-    </p>
-
-</div>
-""", unsafe_allow_html=True)
-
-
-
-  
 
