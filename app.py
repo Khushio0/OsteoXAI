@@ -3,12 +3,15 @@ import streamlit as st
 import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
+import requests
+
 from PIL import Image
+from io import BytesIO
 from pathlib import Path
 
-# =====================================================
-# CONFIGURATION
-# =====================================================
+# =========================================================
+# 1. CONFIGURATION
+# =========================================================
 
 st.set_page_config(
     page_title="OsteoXAI | Bone Tumor Intelligence",
@@ -19,7 +22,6 @@ st.set_page_config(
 
 ROOT = Path(__file__).parent
 ASSETS = ROOT / "assets"
-CLASS_DIR = ASSETS / "classes"
 
 CLASSES = ["Normal", "Benign", "Malignant"]
 
@@ -41,12 +43,105 @@ MODEL_CANDIDATES = [
     ROOT / "model" / "osteoxai_best.keras"
 ]
 
-# =====================================================
-# GRAPHITE / CHARCOAL THEME
-# =====================================================
+# =========================================================
+# 2. REAL BTXRD IMAGE RETRIEVAL
+# =========================================================
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_btxrd_samples():
+
+    dataset = "MedOtter/BTXRD"
+
+    samples = {
+        "Normal": None,
+        "Benign": None,
+        "Malignant": None
+    }
+
+    api_url = "https://datasets-server.huggingface.co/rows"
+
+    for offset in range(0, 3746, 100):
+
+        try:
+            response = requests.get(
+                api_url,
+                params={
+                    "dataset": dataset,
+                    "config": "default",
+                    "split": "train",
+                    "offset": offset,
+                    "length": 100
+                },
+                timeout=35
+            )
+
+            response.raise_for_status()
+
+            rows = response.json().get("rows", [])
+
+            if not rows:
+                break
+
+            for item in rows:
+
+                row = item.get("row", {})
+
+                image_data = row.get("image")
+
+                if not isinstance(image_data, dict):
+                    continue
+
+                image_url = image_data.get("src")
+
+                if not image_url:
+                    continue
+
+                tumor = int(row.get("tumor") or 0)
+                benign = int(row.get("benign") or 0)
+                malignant = int(row.get("malignant") or 0)
+
+                if malignant == 1:
+                    category = "Malignant"
+
+                elif benign == 1:
+                    category = "Benign"
+
+                elif tumor == 0:
+                    category = "Normal"
+
+                else:
+                    continue
+
+                if samples[category] is None:
+
+                    image_response = requests.get(
+                        image_url,
+                        timeout=30
+                    )
+
+                    image_response.raise_for_status()
+
+                    samples[category] = image_response.content
+
+            if all(
+                value is not None
+                for value in samples.values()
+            ):
+                break
+
+        except Exception:
+            continue
+
+    return samples
+
+
+# =========================================================
+# 3. THEME AND STYLING
+# =========================================================
 
 st.markdown("""
 <style>
+
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -232,69 +327,86 @@ footer {
 #MainMenu {
     visibility: hidden;
 }
+
 </style>
 """, unsafe_allow_html=True)
 
 
-# =====================================================
-# MODEL
-# =====================================================
+# =========================================================
+# 4. MODEL LOADING
+# =========================================================
 
 @st.cache_resource
 def load_model():
+
     for path in MODEL_CANDIDATES:
+
         if path.exists():
+
             return tf.keras.models.load_model(
                 str(path),
                 compile=False
             )
+
     return None
 
 
-# =====================================================
-# IMAGE HELPERS
-# =====================================================
-
-def find_image(folder, name):
-    for ext in [".jpg", ".jpeg", ".png", ".webp"]:
-        path = folder / (name.lower() + ext)
-        if path.exists():
-            return path
-    return None
-
+# =========================================================
+# 5. IMAGE PREPROCESSING
+# =========================================================
 
 def preprocess_image(image):
+
     image = image.convert("RGB")
+
     array = tf.keras.utils.img_to_array(image)
 
     array = tf.image.resize_with_pad(
-        array, 224, 224
+        array,
+        224,
+        224
     )
 
     return tf.expand_dims(array, axis=0)
 
 
-# =====================================================
-# GRAD-CAM
-# =====================================================
+# =========================================================
+# 6. GRAD-CAM
+# =========================================================
 
 def generate_gradcam(model, image_tensor, class_index):
+
     try:
+
         target_layer = None
 
-        # Locate last convolutional layer.
         for layer in reversed(model.layers):
-            if isinstance(layer, tf.keras.layers.Conv2D):
+
+            if isinstance(
+                layer,
+                tf.keras.layers.Conv2D
+            ):
                 target_layer = layer
                 break
 
         if target_layer is None:
+
             for layer in reversed(model.layers):
-                if isinstance(layer, tf.keras.Model):
+
+                if isinstance(
+                    layer,
+                    tf.keras.Model
+                ):
+
                     for sublayer in reversed(layer.layers):
-                        if isinstance(sublayer, tf.keras.layers.Conv2D):
+
+                        if isinstance(
+                            sublayer,
+                            tf.keras.layers.Conv2D
+                        ):
                             target_layer = sublayer
                             break
+
                 if target_layer is not None:
                     break
 
@@ -310,13 +422,18 @@ def generate_gradcam(model, image_tensor, class_index):
         )
 
         with tf.GradientTape() as tape:
+
             conv_output, predictions = grad_model(
                 image_tensor,
                 training=False
             )
+
             loss = predictions[:, class_index]
 
-        gradients = tape.gradient(loss, conv_output)
+        gradients = tape.gradient(
+            loss,
+            conv_output
+        )
 
         if gradients is None:
             return None
@@ -334,7 +451,10 @@ def generate_gradcam(model, image_tensor, class_index):
         )
 
         heatmap = tf.maximum(heatmap, 0)
-        heatmap /= tf.reduce_max(heatmap) + 1e-8
+
+        heatmap /= (
+            tf.reduce_max(heatmap) + 1e-8
+        )
 
         return heatmap.numpy()
 
@@ -343,10 +463,14 @@ def generate_gradcam(model, image_tensor, class_index):
 
 
 def show_gradcam(image, heatmap):
+
     if heatmap is None:
+
         st.warning(
-            "Grad-CAM could not be generated for this model configuration."
+            "Grad-CAM could not be generated "
+            "for this model configuration."
         )
+
         return
 
     original = np.array(
@@ -361,19 +485,29 @@ def show_gradcam(image, heatmap):
     fig, ax = plt.subplots(figsize=(7, 5))
 
     ax.imshow(original)
-    ax.imshow(heatmap, cmap="jet", alpha=0.4)
+
+    ax.imshow(
+        heatmap,
+        cmap="jet",
+        alpha=0.4
+    )
+
     ax.axis("off")
 
     fig.patch.set_facecolor("#191C1F")
     ax.set_facecolor("#191C1F")
 
-    st.pyplot(fig, use_container_width=True)
+    st.pyplot(
+        fig,
+        use_container_width=True
+    )
+
     plt.close(fig)
 
 
-# =====================================================
-# HEADER / NAVIGATION
-# =====================================================
+# =========================================================
+# 7. NAVIGATION
+# =========================================================
 
 if "page" not in st.session_state:
     st.session_state.page = "Home"
@@ -381,21 +515,28 @@ if "page" not in st.session_state:
 left, right = st.columns([2, 1])
 
 with left:
+
     st.markdown("""
-    <div class="brand">OSTEO<span>XAI</span></div>
+    <div class="brand">
+        OSTEO<span>XAI</span>
+    </div>
+
     <div class="brand-sub">
         BONE TUMOR CLASSIFICATION INTELLIGENCE
     </div>
     """, unsafe_allow_html=True)
 
 with right:
+
     selected_page = st.radio(
         "Navigation",
         ["Home", "Analyze X-ray", "About"],
         horizontal=True,
         label_visibility="collapsed",
         index=[
-            "Home", "Analyze X-ray", "About"
+            "Home",
+            "Analyze X-ray",
+            "About"
         ].index(st.session_state.page)
     )
 
@@ -404,11 +545,15 @@ with right:
 st.markdown("<hr>", unsafe_allow_html=True)
 
 
-# =====================================================
-# HOME
-# =====================================================
+# =========================================================
+# 8. HOME PAGE
+# =========================================================
 
 if st.session_state.page == "Home":
+
+    # Load actual dataset images
+    with st.spinner("Loading reference radiographs..."):
+        btxrd_samples = get_btxrd_samples()
 
     hero_left, hero_right = st.columns(
         [1.1, 0.9],
@@ -418,7 +563,9 @@ if st.session_state.page == "Home":
     with hero_left:
 
         st.markdown(
-            '<div class="eyebrow">AI-POWERED MEDICAL IMAGE RESEARCH</div>',
+            '<div class="eyebrow">'
+            'AI-POWERED MEDICAL IMAGE RESEARCH'
+            '</div>',
             unsafe_allow_html=True
         )
 
@@ -440,10 +587,11 @@ if st.session_state.page == "Home":
         """, unsafe_allow_html=True)
 
         st.write("")
+
         st.markdown(
             '<div class="eyebrow">'
-            'EFFICIENTNETB0 &nbsp; | &nbsp; TRANSFER LEARNING '
-            '&nbsp; | &nbsp; GRAD-CAM'
+            'EFFICIENTNETB0 &nbsp; | &nbsp; '
+            'TRANSFER LEARNING &nbsp; | &nbsp; GRAD-CAM'
             '</div>',
             unsafe_allow_html=True
         )
@@ -451,31 +599,43 @@ if st.session_state.page == "Home":
         st.write("")
 
         if st.button("Explore X-ray Analysis →"):
+
             st.session_state.page = "Analyze X-ray"
             st.rerun()
 
     with hero_right:
 
         st.markdown(
-            '<div class="eyebrow">RADIOGRAPHIC INTELLIGENCE</div>',
+            '<div class="eyebrow">'
+            'RADIOGRAPHIC INTELLIGENCE'
+            '</div>',
             unsafe_allow_html=True
         )
 
-        hero_image = find_image(ASSETS, "hero_xray")
+        hero_image = (
+            btxrd_samples.get("Malignant")
+            or btxrd_samples.get("Benign")
+            or btxrd_samples.get("Normal")
+        )
 
         if hero_image:
+
             st.image(
-                str(hero_image),
+                hero_image,
                 use_container_width=True,
-                caption="Bone radiograph | BTXRD reference"
+                caption="BTXRD bone X-ray reference radiograph"
             )
+
         else:
-            st.info(
-                "Add a real bone radiograph as "
-                "assets/hero_xray.jpg"
+
+            st.warning(
+                "Reference radiographs are temporarily "
+                "unavailable. Please refresh the application."
             )
 
     st.markdown("<hr>", unsafe_allow_html=True)
+
+    # THREE CLASS SECTION
 
     st.markdown("## Three-Class Classification")
 
@@ -493,34 +653,43 @@ if st.session_state.page == "Home":
                 f"""
                 <div class="class-card"
                      style="border-top:3px solid {COLORS[name]};">
-                    <div class="eyebrow">BONE X-RAY CATEGORY</div>
-                    <div class="class-name">{name}</div>
+
+                    <div class="eyebrow">
+                        BONE X-RAY CATEGORY
+                    </div>
+
+                    <div class="class-name">
+                        {name}
+                    </div>
+
                     <div class="class-caption">
                         {DESCRIPTIONS[name]}
                     </div>
+
                 </div>
                 """,
                 unsafe_allow_html=True
             )
 
-            image_path = find_image(
-                CLASS_DIR,
-                name
-            )
+            image_data = btxrd_samples.get(name)
 
-            if image_path:
+            if image_data:
+
                 st.image(
-                    str(image_path),
+                    image_data,
                     use_container_width=True,
-                    caption=f"{name} reference radiograph"
+                    caption=f"Actual BTXRD {name} radiograph"
                 )
+
             else:
+
                 st.warning(
-                    f"Add the actual {name} X-ray image "
-                    f"to assets/classes/{name.lower()}.jpg"
+                    f"{name} reference image unavailable."
                 )
 
     st.markdown("<hr>", unsafe_allow_html=True)
+
+    # WORKFLOW
 
     st.markdown("## Analysis Workflow")
 
@@ -529,30 +698,53 @@ if st.session_state.page == "Home":
     )
 
     workflow = [
-        ("01 / INPUT", "X-ray Upload",
-         "Upload a bone radiograph."),
-        ("02 / PROCESS", "AI Analysis",
-         "EfficientNetB0 image processing."),
-        ("03 / EXPLAIN", "Grad-CAM",
-         "Explore influential image regions."),
-        ("04 / OUTPUT", "Classification",
-         "View three-class prediction scores.")
+        (
+            "01 / INPUT",
+            "X-ray Upload",
+            "Upload a bone radiograph."
+        ),
+        (
+            "02 / PROCESS",
+            "AI Analysis",
+            "EfficientNetB0 image processing."
+        ),
+        (
+            "03 / EXPLAIN",
+            "Grad-CAM",
+            "Explore influential image regions."
+        ),
+        (
+            "04 / OUTPUT",
+            "Classification",
+            "View three-class prediction scores."
+        )
     ]
 
     cols = st.columns(4)
 
     for col, (number, title, description) in zip(
-        cols, workflow
+        cols,
+        workflow
     ):
+
         with col:
+
             st.markdown(
                 f"""
                 <div class="panel" style="min-height:155px;">
-                    <div class="eyebrow">{number}</div>
-                    <h3 style="font-size:19px;">{title}</h3>
+
+                    <div class="eyebrow">
+                        {number}
+                    </div>
+
+                    <h3 style="font-size:19px;">
+                        {title}
+                    </h3>
+
                     <p style="font-size:13px;">
                         {description}
                     </p>
+
                 </div>
                 """,
                 unsafe_allow_html=True
@@ -560,26 +752,32 @@ if st.session_state.page == "Home":
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
+    # PROJECT SUMMARY
+
     st.markdown("### Research Prototype")
 
     st.markdown("""
     <div class="panel">
+
         <h3>Explainable Bone Tumor Classification</h3>
+
         <p>
             EfficientNetB0 · Transfer Learning ·
             Three-Class Classification · Grad-CAM
         </p>
+
         <p>
             An academic research implementation for
             exploring bone X-ray image classification.
         </p>
+
     </div>
     """, unsafe_allow_html=True)
 
 
-# =====================================================
-# ANALYSIS
-# =====================================================
+# =========================================================
+# 9. ANALYZE X-RAY PAGE
+# =========================================================
 
 elif st.session_state.page == "Analyze X-ray":
 
@@ -593,6 +791,7 @@ elif st.session_state.page == "Analyze X-ray":
     model = load_model()
 
     if model is None:
+
         st.error(
             "Model not found. Place osteoxai_best.keras "
             "in the repository root or models folder."
@@ -610,6 +809,7 @@ elif st.session_state.page == "Analyze X-ray":
         left, right = st.columns(2)
 
         with left:
+
             st.image(
                 image,
                 caption="Uploaded radiograph",
@@ -617,14 +817,17 @@ elif st.session_state.page == "Analyze X-ray":
             )
 
         with right:
+
             st.markdown("### Image Information")
 
             st.markdown("""
             <div class="panel">
+
                 <p>Input resolution: 224 × 224</p>
                 <p>Architecture: EfficientNetB0</p>
                 <p>Learning: Transfer Learning</p>
                 <p>Output: Three Classes</p>
+
             </div>
             """, unsafe_allow_html=True)
 
@@ -635,6 +838,7 @@ elif st.session_state.page == "Analyze X-ray":
         ):
 
             try:
+
                 with st.spinner("Analyzing radiograph..."):
 
                     tensor = preprocess_image(image)
@@ -645,22 +849,28 @@ elif st.session_state.page == "Analyze X-ray":
                     )[0]
 
                     probabilities = np.asarray(
-                        output, dtype=float
+                        output,
+                        dtype=float
                     )
 
                     if (
                         np.any(probabilities < 0)
                         or not np.isclose(
-                            probabilities.sum(), 1.0,
+                            probabilities.sum(),
+                            1.0,
                             atol=0.01
                         )
                     ):
+
                         exp = np.exp(
                             probabilities - np.max(probabilities)
                         )
+
                         probabilities = exp / exp.sum()
 
-                    index = int(np.argmax(probabilities))
+                    index = int(
+                        np.argmax(probabilities)
+                    )
 
                     st.session_state.result = {
                         "image": image,
@@ -671,7 +881,10 @@ elif st.session_state.page == "Analyze X-ray":
                     }
 
             except Exception as error:
-                st.error(f"Prediction failed: {error}")
+
+                st.error(
+                    f"Prediction failed: {error}"
+                )
 
     if "result" in st.session_state:
 
@@ -682,23 +895,34 @@ elif st.session_state.page == "Analyze X-ray":
         st.markdown("## Classification Result")
 
         name = result["class"]
-        confidence = result["probabilities"][
-            result["index"]
-        ] * 100
+
+        confidence = (
+            result["probabilities"][result["index"]] * 100
+        )
 
         st.markdown(
             f"""
             <div class="panel"
                  style="border-left:4px solid {COLORS[name]};">
-                <div class="eyebrow">MODEL PREDICTION</div>
+
+                <div class="eyebrow">
+                    MODEL PREDICTION
+                </div>
+
                 <div style="
                     font-family:Manrope;
                     font-size:38px;
                     font-weight:800;
                     color:{COLORS[name]};">
+
                     {name}
+
                 </div>
-                <p>Model confidence: {confidence:.2f}%</p>
+
+                <p>
+                    Model confidence: {confidence:.2f}%
+                </p>
+
             </div>
             """,
             unsafe_allow_html=True
@@ -728,14 +952,24 @@ elif st.session_state.page == "Analyze X-ray":
             CLASSES,
             result["probabilities"]
         ):
+
             with col:
+
                 st.markdown(
                     f"""
                     <div class="metric-card">
-                        <div class="eyebrow">{category.upper()}</div>
-                        <h2 style="color:{COLORS[category]} !important;">
+
+                        <div class="eyebrow">
+                            {category.upper()}
+                        </div>
+
+                        <h2 style="
+                            color:{COLORS[category]} !important;">
+
                             {probability*100:.1f}%
+
                         </h2>
+
                     </div>
                     """,
                     unsafe_allow_html=True
@@ -768,9 +1002,9 @@ elif st.session_state.page == "Analyze X-ray":
         )
 
 
-# =====================================================
-# ABOUT
-# =====================================================
+# =========================================================
+# 10. ABOUT PAGE
+# =========================================================
 
 elif st.session_state.page == "About":
 
@@ -778,18 +1012,27 @@ elif st.session_state.page == "About":
 
     st.markdown("""
     <div class="panel">
-        <div class="eyebrow">PROJECT OVERVIEW</div>
-        <h2>Bone Tumor Classification Intelligence</h2>
+
+        <div class="eyebrow">
+            PROJECT OVERVIEW
+        </div>
+
+        <h2>
+            Bone Tumor Classification Intelligence
+        </h2>
+
         <p>
             OsteoXAI is an academic deep learning research
             prototype designed to classify bone X-ray images
             into Normal, Benign and Malignant categories.
         </p>
+
         <p>
-            The model uses EfficientNetB0-based transfer learning
-            and Grad-CAM visualization to explore the image
-            regions influencing its predictions.
+            The model uses EfficientNetB0-based transfer
+            learning and Grad-CAM visualization to explore
+            the image regions influencing its predictions.
         </p>
+
     </div>
     """, unsafe_allow_html=True)
 
@@ -798,24 +1041,42 @@ elif st.session_state.page == "About":
     cols = st.columns(3)
 
     components = [
-        ("01", "EfficientNetB0",
-         "Image feature extraction."),
-        ("02", "Transfer Learning",
-         "Fine-tuned image classification."),
-        ("03", "Grad-CAM",
-         "Visual model explainability.")
+        (
+            "01",
+            "EfficientNetB0",
+            "Image feature extraction."
+        ),
+        (
+            "02",
+            "Transfer Learning",
+            "Fine-tuned image classification."
+        ),
+        (
+            "03",
+            "Grad-CAM",
+            "Visual model explainability."
+        )
     ]
 
     for col, (number, title, description) in zip(
-        cols, components
+        cols,
+        components
     ):
+
         with col:
+
             st.markdown(
                 f"""
                 <div class="panel">
-                    <div class="eyebrow">{number}</div>
+
+                    <div class="eyebrow">
+                        {number}
+                    </div>
+
                     <h3>{title}</h3>
+
                     <p>{description}</p>
+
                 </div>
                 """,
                 unsafe_allow_html=True
@@ -824,6 +1085,7 @@ elif st.session_state.page == "About":
     st.markdown("### Classification Categories")
 
     for category in CLASSES:
+
         st.markdown(
             f"**{category}:** {DESCRIPTIONS[category]}"
         )
@@ -834,26 +1096,35 @@ elif st.session_state.page == "About":
     )
 
 
-# =====================================================
-# FOOTER
-# =====================================================
+# =========================================================
+# 11. FOOTER
+# =========================================================
 
 st.markdown("<hr>", unsafe_allow_html=True)
 
 st.markdown("""
 <div style="text-align:center;padding:20px;">
+
     <div class="brand" style="font-size:23px;">
         OSTEO<span>XAI</span>
     </div>
+
     <div class="brand-sub">
         BONE TUMOR CLASSIFICATION INTELLIGENCE
     </div>
+
     <p style="font-size:11px;margin-top:18px;">
         Academic Research Prototype · Explainable Deep Learning
     </p>
+
+    <p style="font-size:10px;color:#858E89;">
+        Reference dataset: BTXRD, Yao et al., Scientific Data (2025).
+    </p>
+
     <p style="font-size:10px;color:#858E89;">
         Not intended for clinical diagnosis.
     </p>
+
 </div>
 """, unsafe_allow_html=True)
 
