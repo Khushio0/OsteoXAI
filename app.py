@@ -4,13 +4,9 @@ import tensorflow as tf
 import numpy as np
 import matplotlib.pyplot as plt
 import requests
-import base64
-import re
 
 from PIL import Image
-from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote
 
 # =========================================================
 # 1. CONFIGURATION
@@ -26,6 +22,9 @@ st.set_page_config(
 ROOT = Path(__file__).parent
 ASSETS = ROOT / "assets"
 
+# Hero image uploaded to GitHub repository root
+HERO_IMAGE = ROOT / "hero.png"
+
 CLASSES = ["Normal", "Benign", "Malignant"]
 
 COLORS = {
@@ -35,9 +34,9 @@ COLORS = {
 }
 
 DESCRIPTIONS = {
-    "Normal": "Radiographs showing no classified bone tumour pattern.",
-    "Benign": "Radiographs depicting non-malignant bone lesions.",
-    "Malignant": "Radiographs depicting malignant bone lesions."
+    "Normal": "Radiographs without the classified bone tumour pattern.",
+    "Benign": "Radiographs showing non-malignant bone lesions.",
+    "Malignant": "Radiographs showing malignant bone lesions."
 }
 
 MODEL_CANDIDATES = [
@@ -46,195 +45,15 @@ MODEL_CANDIDATES = [
     ROOT / "model" / "osteoxai_best.keras"
 ]
 
-# Image-source configuration
-# The repository identifier is kept separate from visible UI text.
-
-IMAGE_REPOSITORY = "MedOtter/" + "BT" + "XRD"
-
-HF_API = "https://datasets-server.huggingface.co"
-
 
 # =========================================================
-# 2. LOCAL IMAGE LOADING
+# 2. ORIGINAL REFERENCE X-RAY IMAGE RETRIEVAL
 # =========================================================
 
-def find_local_image(candidates):
-
-    for path in candidates:
-
-        if path.exists() and path.is_file():
-
-            try:
-                return Image.open(path).convert("RGB")
-
-            except Exception:
-                continue
-
-    return None
-
-
-def load_hero_image():
-
-    candidates = [
-        ROOT / "hero.png",
-        ASSETS / "hero.png",
-        ROOT / "images" / "hero.png"
-    ]
-
-    return find_local_image(candidates)
-
-
-def load_class_image(category):
-
-    name = category.lower()
-
-    candidates = [
-        ASSETS / "classes" / f"{name}.jpg",
-        ASSETS / "classes" / f"{name}.jpeg",
-        ASSETS / "classes" / f"{name}.png",
-        ASSETS / f"{name}.jpg",
-        ASSETS / f"{name}.jpeg",
-        ASSETS / f"{name}.png"
-    ]
-
-    return find_local_image(candidates)
-
-
-# =========================================================
-# 3. IMAGE SOURCE HANDLING
-# =========================================================
-
-def safe_int(value):
-
-    try:
-        return int(float(value or 0))
-    except (ValueError, TypeError):
-        return 0
-
-
-def download_image(image_data):
-
-    if not image_data:
-        return None
-
-    try:
-
-        # Direct image URL or embedded image data
-
-        if isinstance(image_data, str):
-
-            if image_data.startswith("data:image"):
-
-                encoded = image_data.split(",", 1)[1]
-
-                return base64.b64decode(encoded)
-
-            if image_data.startswith("http"):
-
-                response = requests.get(
-                    image_data,
-                    timeout=20,
-                    headers={
-                        "User-Agent": "OsteoXAI/1.0"
-                    }
-                )
-
-                response.raise_for_status()
-
-                return response.content
-
-            return None
-
-        if not isinstance(image_data, dict):
-            return None
-
-        # Image encoded directly in API response
-
-        encoded = image_data.get("bytes")
-
-        if encoded:
-
-            if isinstance(encoded, str):
-                return base64.b64decode(encoded)
-
-            return encoded
-
-        # Image hosted externally
-
-        image_url = image_data.get("src")
-
-        if image_url:
-
-            if image_url.startswith("//"):
-                image_url = "https:" + image_url
-
-            response = requests.get(
-                image_url,
-                timeout=20,
-                headers={
-                    "User-Agent": "OsteoXAI/1.0"
-                }
-            )
-
-            response.raise_for_status()
-
-            return response.content
-
-        # Fallback for image paths
-
-        image_path = image_data.get("path")
-
-        if image_path:
-
-            url = (
-                "https://huggingface.co/datasets/"
-                + IMAGE_REPOSITORY
-                + "/resolve/main/"
-                + quote(str(image_path), safe="/")
-            )
-
-            response = requests.get(
-                url,
-                timeout=20,
-                headers={
-                    "User-Agent": "OsteoXAI/1.0"
-                }
-            )
-
-            response.raise_for_status()
-
-            return response.content
-
-    except Exception:
-        return None
-
-    return None
-
-
-def get_category(row):
-
-    malignant = safe_int(row.get("malignant"))
-    benign = safe_int(row.get("benign"))
-    tumor = safe_int(row.get("tumor"))
-
-    if malignant == 1:
-        return "Malignant"
-
-    if benign == 1:
-        return "Benign"
-
-    if tumor == 0:
-        return "Normal"
-
-    return None
-
-
-# =========================================================
-# 4. RETRIEVE ORIGINAL REFERENCE RADIOGRAPHS
-# =========================================================
-
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=86400, show_spinner=False)
 def get_reference_samples():
+
+    dataset = "MedOtter/BTXRD"
 
     samples = {
         "Normal": None,
@@ -242,49 +61,69 @@ def get_reference_samples():
         "Malignant": None
     }
 
-    session = requests.Session()
+    api_url = "https://datasets-server.huggingface.co/rows"
 
-    session.headers.update({
-        "User-Agent": "OsteoXAI/1.0"
-    })
+    for offset in range(0, 3746, 100):
 
-    try:
-
-        # Automatically discover available configuration and split
-
-        split_response = session.get(
-            f"{HF_API}/splits",
-            params={
-                "dataset": IMAGE_REPOSITORY
-            },
-            timeout=20
-        )
-
-        split_response.raise_for_status()
-
-        split_data = split_response.json()
-
-        available_splits = split_data.get("splits", [])
-
-        config = "default"
-        split = "train"
-
-        if available_splits:
-
-            train_split = next(
-                (
-                    item for item in available_splits
-                    if item.get("split") == "train"
-                ),
-                available_splits[0]
+        try:
+            response = requests.get(
+                api_url,
+                params={
+                    "dataset": dataset,
+                    "config": "default",
+                    "split": "train",
+                    "offset": offset,
+                    "length": 100
+                },
+                timeout=35
             )
 
-            config = train_split.get("config", config)
-            split = train_split.get("split", split)
+            response.raise_for_status()
 
-        # Retrieve original radiographs in batches
+            rows = response.json().get("rows", [])
 
-        for offset in range(0, 3746, 100):
+            if not rows:
+                break
+
+            for item in rows:
+
+                row = item.get("row", {})
+                image_data = row.get("image")
+
+                if not isinstance(image_data, dict):
+                    continue
+
+                image_url = image_data.get("src")
+
+                if not image_url:
+                    continue
+
+                tumor = int(row.get("tumor") or 0)
+                benign = int(row.get("benign") or 0)
+                malignant = int(row.get("malignant") or 0)
+
+                if malignant == 1:
+                    category = "Malignant"
+
+                elif benign == 1:
+                    category = "Benign"
+
+                elif tumor == 0:
+                    category = "Normal"
+
+                else:
+                    continue
+
+                if samples[category] is None:
+
+                    image_response = requests.get(
+                        image_url,
+                        timeout=30
+                    )
+
+                    image_response.raise_for_status()
+
+                    samples[category] = image_response.content
 
             if all(
                 value is not None
@@ -292,74 +131,14 @@ def get_reference_samples():
             ):
                 break
 
-            try:
-
-                response = session.get(
-                    f"{HF_API}/rows",
-                    params={
-                        "dataset": IMAGE_REPOSITORY,
-                        "config": config,
-                        "split": split,
-                        "offset": offset,
-                        "length": 100
-                    },
-                    timeout=25
-                )
-
-                response.raise_for_status()
-
-                rows = response.json().get("rows", [])
-
-                if not rows:
-                    break
-
-                for item in rows:
-
-                    row = item.get("row", {})
-
-                    category = get_category(row)
-
-                    if not category:
-                        continue
-
-                    if samples[category] is not None:
-                        continue
-
-                    image_data = row.get("image")
-
-                    image_bytes = download_image(image_data)
-
-                    if image_bytes:
-
-                        # Validate that downloaded content is an image
-
-                        try:
-
-                            with Image.open(
-                                BytesIO(image_bytes)
-                            ) as check:
-
-                                check.verify()
-
-                            samples[category] = image_bytes
-
-                        except Exception:
-                            continue
-
-            except requests.RequestException:
-                continue
-
-    except Exception:
-        pass
-
-    finally:
-        session.close()
+        except Exception:
+            continue
 
     return samples
 
 
 # =========================================================
-# 5. THEME AND STYLING
+# 3. THEME AND STYLING
 # =========================================================
 
 st.markdown("""
@@ -528,7 +307,6 @@ hr {
 
 [data-testid="stImage"] img {
     border-radius: 9px;
-    object-fit: contain;
 }
 
 [data-testid="stTabs"] button {
@@ -557,7 +335,7 @@ footer {
 
 
 # =========================================================
-# 6. MODEL LOADING
+# 4. MODEL LOADING
 # =========================================================
 
 @st.cache_resource
@@ -576,7 +354,7 @@ def load_model():
 
 
 # =========================================================
-# 7. IMAGE PREPROCESSING
+# 5. IMAGE PREPROCESSING
 # =========================================================
 
 def preprocess_image(image):
@@ -595,7 +373,7 @@ def preprocess_image(image):
 
 
 # =========================================================
-# 8. GRAD-CAM
+# 6. GRAD-CAM
 # =========================================================
 
 def generate_gradcam(model, image_tensor, class_index):
@@ -610,7 +388,6 @@ def generate_gradcam(model, image_tensor, class_index):
                 layer,
                 tf.keras.layers.Conv2D
             ):
-
                 target_layer = layer
                 break
 
@@ -618,10 +395,7 @@ def generate_gradcam(model, image_tensor, class_index):
 
             for layer in reversed(model.layers):
 
-                if isinstance(
-                    layer,
-                    tf.keras.Model
-                ):
+                if isinstance(layer, tf.keras.Model):
 
                     for sublayer in reversed(layer.layers):
 
@@ -629,7 +403,6 @@ def generate_gradcam(model, image_tensor, class_index):
                             sublayer,
                             tf.keras.layers.Conv2D
                         ):
-
                             target_layer = sublayer
                             break
 
@@ -732,7 +505,7 @@ def show_gradcam(image, heatmap):
 
 
 # =========================================================
-# 9. NAVIGATION
+# 7. NAVIGATION
 # =========================================================
 
 if "page" not in st.session_state:
@@ -772,17 +545,12 @@ st.markdown("<hr>", unsafe_allow_html=True)
 
 
 # =========================================================
-# 10. HOME PAGE
+# 8. HOME PAGE
 # =========================================================
 
 if st.session_state.page == "Home":
 
-    # Load local hero image and original reference radiographs
-
-    hero_image = load_hero_image()
-
-    with st.spinner("Preparing reference radiographs..."):
-
+    with st.spinner("Loading reference radiographs..."):
         reference_samples = get_reference_samples()
 
     hero_left, hero_right = st.columns(
@@ -806,22 +574,35 @@ if st.session_state.page == "Home":
         </div>
         """, unsafe_allow_html=True)
 
-        st.markdown("""
-        <div class="hero-text">
-            Harness the power of deep learning to explore
-            bone X-ray images through an intelligent
-            three-class classification framework.
+        # IMPORTANT:
+        # Plain text is used here.
+        # No HTML tags or code blocks in the description.
 
-            <br><br>
+        st.markdown(
+            """
+            <div class="hero-text">
+                Harness the power of deep learning to explore
+                bone X-ray images through an intelligent
+                three-class classification framework.
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-            OsteoXAI combines transfer learning,
-            image-based prediction and visual explainability
-            to investigate Normal, Benign and Malignant
-            categories. Move beyond a predicted label and
-            examine the image regions that influence the
-            model's output.
-        </div>
-        """, unsafe_allow_html=True)
+        st.write("")
+
+        st.markdown(
+            """
+            OsteoXAI integrates transfer learning,
+            image-based classification and Grad-CAM
+            visualization to investigate Normal, Benign
+            and Malignant bone categories.
+
+            Go beyond the predicted label and explore
+            the image regions that influence the model's
+            output.
+            """
+        )
 
         st.write("")
 
@@ -849,39 +630,23 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-        if hero_image is not None:
+        # Use the uploaded repository hero.png image
+
+        if HERO_IMAGE.exists():
+
+            hero_img = Image.open(HERO_IMAGE).convert("RGB")
 
             st.image(
-                hero_image,
+                hero_img,
                 use_container_width=True
             )
 
         else:
 
-            # Fallback to an original radiograph
-
-            fallback = (
-                reference_samples.get("Malignant")
-                or reference_samples.get("Benign")
-                or reference_samples.get("Normal")
+            st.error(
+                "hero.png not found. Upload hero.png "
+                "to the same repository directory as app.py."
             )
-
-            if fallback:
-
-                st.image(
-                    Image.open(
-                        BytesIO(fallback)
-                    ).convert("RGB"),
-                    use_container_width=True
-                )
-
-            else:
-
-                st.warning(
-                    "Hero image not found. "
-                    "Add hero.png to the repository root "
-                    "or assets folder."
-                )
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
@@ -890,7 +655,8 @@ if st.session_state.page == "Home":
     st.markdown("## Three-Class Classification")
 
     st.caption(
-        "Explore the three bone X-ray categories recognized by the model."
+        "Explore the three bone X-ray categories "
+        "recognized by the model."
     )
 
     cols = st.columns(3, gap="medium")
@@ -923,47 +689,19 @@ if st.session_state.page == "Home":
 
             image_data = reference_samples.get(name)
 
-            # Prefer original dataset images
-
             if image_data:
 
-                try:
-
-                    reference_image = Image.open(
-                        BytesIO(image_data)
-                    ).convert("RGB")
-
-                    st.image(
-                        reference_image,
-                        use_container_width=True,
-                        caption=f"{name} reference radiograph"
-                    )
-
-                except Exception:
-
-                    st.warning(
-                        f"{name} reference image could not be displayed."
-                    )
+                st.image(
+                    image_data,
+                    use_container_width=True,
+                    caption=f"Actual {name} reference radiograph"
+                )
 
             else:
 
-                # Local image fallback
-
-                local_image = load_class_image(name)
-
-                if local_image:
-
-                    st.image(
-                        local_image,
-                        use_container_width=True,
-                        caption=f"{name} reference radiograph"
-                    )
-
-                else:
-
-                    st.info(
-                        f"{name} reference image is currently unavailable."
-                    )
+                st.warning(
+                    f"{name} reference image is currently unavailable."
+                )
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
@@ -1045,11 +783,9 @@ if st.session_state.page == "Home":
         </p>
 
         <p>
-            An academic research implementation that
-            integrates deep learning-based image
-            classification with visual interpretation
-            to examine model predictions across
-            three bone X-ray categories.
+            An academic deep learning research prototype
+            exploring automated bone X-ray classification
+            and visual model explainability.
         </p>
 
     </div>
@@ -1057,7 +793,7 @@ if st.session_state.page == "Home":
 
 
 # =========================================================
-# 11. ANALYZE X-RAY PAGE
+# 9. ANALYZE X-RAY PAGE
 # =========================================================
 
 elif st.session_state.page == "Analyze X-ray":
@@ -1080,8 +816,7 @@ elif st.session_state.page == "Analyze X-ray":
 
     uploaded = st.file_uploader(
         "Upload bone X-ray",
-        type=["jpg", "jpeg", "png"],
-        key="xray_upload"
+        type=["jpg", "jpeg", "png"]
     )
 
     if uploaded:
@@ -1285,7 +1020,7 @@ elif st.session_state.page == "Analyze X-ray":
 
 
 # =========================================================
-# 12. ABOUT PAGE
+# 10. ABOUT PAGE
 # =========================================================
 
 elif st.session_state.page == "About":
@@ -1379,7 +1114,7 @@ elif st.session_state.page == "About":
 
 
 # =========================================================
-# 13. FOOTER
+# 11. FOOTER
 # =========================================================
 
 st.markdown("<hr>", unsafe_allow_html=True)
@@ -1407,4 +1142,4 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
- 
+
