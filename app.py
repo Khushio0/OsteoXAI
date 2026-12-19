@@ -627,7 +627,7 @@ if st.session_state.page == "Home":
             <div class="hero-title">
                 Decoding<br>
                 Bone Tumors<br>
-                Through <span>AI.</span>
+                Through <span>AI</span>
             </div>
             """,
             unsafe_allow_html=True
@@ -636,13 +636,11 @@ if st.session_state.page == "Home":
         st.markdown(
             """
             <div class="hero-text">
+            
                 From radiographic patterns to AI-driven insights,
-                OsteoXAI explores bone tumour characteristics
-                across Normal, Benign and Malignant categories.
-                Powered by deep learning and Grad-CAM, it brings
-                image classification and visual interpretability
-                together to investigate the patterns behind bone
-                tumours.
+                OsteoXAI explore bone tumour patterns through AI-powered
+                X-ray classification and visual insights.
+                
             </div>
             """,
             unsafe_allow_html=True
