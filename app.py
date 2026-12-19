@@ -13,13 +13,15 @@ from pathlib import Path
 # =========================================================
 
 st.set_page_config(
-    page_title="OsteoXAI | Bone Tumor Intelligence",
+    page_title="OsteoXAI | Decoding Bone Tumors Through AI",
     page_icon="🩻",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
 
 ROOT = Path(__file__).parent
+
+HERO_IMAGE = ROOT / "osteoxai_hero_visual.png"
 
 CLASSES = ["Normal", "Benign", "Malignant"]
 
@@ -378,9 +380,6 @@ def preprocess_image(image):
         224
     )
 
-    # Keep pixel values in the 0–255 range,
-    # matching the model's training preprocessing.
-
     return tf.expand_dims(array, axis=0)
 
 
@@ -392,7 +391,6 @@ def generate_gradcam(model, image_tensor, class_index):
 
     try:
 
-        # First, look for EfficientNet as a nested model.
         backbone = None
         backbone_index = None
 
@@ -406,7 +404,6 @@ def generate_gradcam(model, image_tensor, class_index):
                     backbone_index = index
                     break
 
-        # Nested EfficientNet Grad-CAM.
         if backbone is not None:
 
             target_layer = None
@@ -437,8 +434,6 @@ def generate_gradcam(model, image_tensor, class_index):
 
                 x = features
 
-                # Pass extracted features through the
-                # remaining classification layers.
                 for layer in model.layers[backbone_index + 1:]:
 
                     x = layer(x, training=False)
@@ -454,8 +449,6 @@ def generate_gradcam(model, image_tensor, class_index):
 
         else:
 
-            # Fallback for models where convolutional layers
-            # are directly part of the main model.
             target_layer = None
 
             for layer in reversed(model.layers):
@@ -584,7 +577,7 @@ with left:
 
     st.markdown(
         '<div class="brand-sub">'
-        'BONE TUMOR CLASSIFICATION INTELLIGENCE'
+        'AI-POWERED BONE TUMOR RESEARCH'
         '</div>',
         unsafe_allow_html=True
     )
@@ -624,7 +617,7 @@ if st.session_state.page == "Home":
 
         st.markdown(
             '<div class="eyebrow">'
-            'AI-POWERED MEDICAL IMAGE RESEARCH'
+            'AI-POWERED BONE TUMOR RESEARCH'
             '</div>',
             unsafe_allow_html=True
         )
@@ -632,8 +625,9 @@ if st.session_state.page == "Home":
         st.markdown(
             """
             <div class="hero-title">
-                See Beyond<br>
-                the <span>Image.</span>
+                Decoding<br>
+                Bone Tumors<br>
+                Through <span>AI.</span>
             </div>
             """,
             unsafe_allow_html=True
@@ -642,12 +636,13 @@ if st.session_state.page == "Home":
         st.markdown(
             """
             <div class="hero-text">
-                Harness deep learning to investigate bone tumour
-                patterns across Normal, Benign and Malignant
-                categories. OsteoXAI combines fine-tuned
-                EfficientNetB0 classification with Grad-CAM
-                visual explanations to explore image regions
-                influencing model predictions.
+                From radiographic patterns to AI-driven insights,
+                OsteoXAI explores bone tumour characteristics
+                across Normal, Benign and Malignant categories.
+                Powered by deep learning and Grad-CAM, it brings
+                image classification and visual interpretability
+                together to investigate the patterns behind bone
+                tumours.
             </div>
             """,
             unsafe_allow_html=True
@@ -679,25 +674,20 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-        hero_image = (
-            reference_samples.get("Malignant")
-            or reference_samples.get("Benign")
-            or reference_samples.get("Normal")
-        )
-
-        if hero_image:
+        # Load the dedicated homepage visual from the repository root.
+        if HERO_IMAGE.is_file():
 
             st.image(
-                hero_image,
-                use_container_width=True,
-                caption="Bone X-ray reference radiograph"
+                str(HERO_IMAGE),
+                use_container_width=True
             )
 
         else:
 
-            st.warning(
-                "Reference radiographs are temporarily "
-                "unavailable. Please refresh the application."
+            st.error(
+                "Homepage visual not found. Upload "
+                "osteoxai_hero_visual.png to the repository root "
+                "alongside app.py."
             )
 
     st.markdown("<hr>", unsafe_allow_html=True)
@@ -707,7 +697,7 @@ if st.session_state.page == "Home":
     st.header("Three-Class Classification")
 
     st.caption(
-        "Three categories recognized by the OsteoXAI model."
+        "Explore the three categories investigated by the OsteoXAI model."
     )
 
     cols = st.columns(3, gap="medium")
@@ -757,7 +747,7 @@ if st.session_state.page == "Home":
     st.header("Analysis Workflow")
 
     st.caption(
-        "From radiographic input to explainable model output."
+        "From radiographic input to explainable AI-driven insights."
     )
 
     workflow = [
@@ -816,7 +806,7 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-        st.subheader("Explainable Bone Tumor Classification")
+        st.subheader("AI-Powered Bone Tumor Classification")
 
         st.write(
             "EfficientNetB0 · Transfer Learning · "
@@ -824,9 +814,9 @@ if st.session_state.page == "Home":
         )
 
         st.write(
-            "An academic research implementation for exploring "
-            "bone X-ray image classification and visual "
-            "interpretability."
+            "An academic research implementation exploring "
+            "radiographic patterns through deep learning-based "
+            "classification and visual interpretability."
         )
 
 
@@ -906,6 +896,12 @@ elif st.session_state.page == "Analyze X-ray":
                             dtype=float
                         )
 
+                        if len(probabilities) != len(CLASSES):
+                            raise ValueError(
+                                "The model output does not contain "
+                                "exactly three class scores."
+                            )
+
                         # Convert logits to probabilities if needed.
                         if (
                             np.any(probabilities < 0)
@@ -982,7 +978,7 @@ elif st.session_state.page == "Analyze X-ray":
             )
 
             st.write(
-                f"Model confidence: {confidence:.2f}%"
+                f"Model score: {confidence:.2f}%"
             )
 
         st.subheader("Class Probability Distribution")
@@ -1075,7 +1071,7 @@ elif st.session_state.page == "About":
             unsafe_allow_html=True
         )
 
-        st.subheader("Bone Tumor Classification Intelligence")
+        st.subheader("Decoding Bone Tumors Through AI")
 
         st.write(
             "OsteoXAI is an academic deep learning research "
@@ -1162,7 +1158,7 @@ st.markdown(
 
 st.markdown(
     '<div class="brand-sub" style="text-align:center;">'
-    'BONE TUMOR CLASSIFICATION INTELLIGENCE'
+    'AI-POWERED BONE TUMOR RESEARCH'
     '</div>',
     unsafe_allow_html=True
 )
@@ -1176,3 +1172,5 @@ st.caption(
 )
 
 
+
+             
