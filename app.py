@@ -643,7 +643,7 @@ if st.session_state.page == "Home":
                 
             </div>
             """,
-            unsafe_allow_html=True
+            unsafe_allow_html= false 
         )
 
         st.write("")
