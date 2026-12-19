@@ -1,3 +1,4 @@
+
 import streamlit as st
 import tensorflow as tf
 import numpy as np
@@ -13,7 +14,7 @@ from pathlib import Path
 # =========================================================
 
 st.set_page_config(
-    page_title="OsteoXAI | Decoding Bone Tumors Through AI",
+    page_title="OsteoX AI | Decoding Bone Tumors Through AI",
     page_icon="🩻",
     layout="wide",
     initial_sidebar_state="collapsed"
@@ -571,7 +572,7 @@ left, right = st.columns([2, 1])
 with left:
 
     st.markdown(
-        '<div class="brand">OSTEO<span>XAI</span></div>',
+        '<div class="brand">Osteo<span>X AI</span></div>',
         unsafe_allow_html=True
     )
 
@@ -633,8 +634,6 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-       
-
         st.write("")
 
         st.markdown(
@@ -684,7 +683,7 @@ if st.session_state.page == "Home":
     st.header("Three-Class Classification")
 
     st.caption(
-        "Explore the three categories investigated by the OsteoXAI model."
+        "Explore the three categories investigated by the OsteoX AI model."
     )
 
     cols = st.columns(3, gap="medium")
@@ -1038,7 +1037,7 @@ elif st.session_state.page == "Analyze X-ray":
         )
 
         st.warning(
-            "OsteoXAI is a research prototype, not a "
+            "OsteoX AI is a research prototype, not a "
             "clinically validated diagnostic tool."
         )
 
@@ -1049,7 +1048,7 @@ elif st.session_state.page == "Analyze X-ray":
 
 elif st.session_state.page == "About":
 
-    st.header("About OsteoXAI")
+    st.header("About OsteoX AI")
 
     with st.container(border=True):
 
@@ -1061,7 +1060,7 @@ elif st.session_state.page == "About":
         st.subheader("Decoding Bone Tumors Through AI")
 
         st.write(
-            "OsteoXAI is an academic deep learning research "
+            "OsteoX AI is an academic deep learning research "
             "prototype designed to classify bone X-ray images "
             "into Normal, Benign and Malignant categories."
         )
@@ -1139,7 +1138,7 @@ st.markdown("<hr>", unsafe_allow_html=True)
 
 st.markdown(
     '<div class="brand" style="text-align:center;'
-    'font-size:23px;">OSTEO<span>XAI</span></div>',
+    'font-size:23px;">Osteo<span>X AI</span></div>',
     unsafe_allow_html=True
 )
 
@@ -1157,7 +1156,3 @@ st.caption(
 st.caption(
     "Not intended for clinical diagnosis."
 )
-
-
-
-             
