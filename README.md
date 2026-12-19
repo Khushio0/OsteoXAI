@@ -21,7 +21,7 @@ OsteoXAI is a deep learning-based research prototype developed to classify bone 
 - **Classes:** Normal, Benign, Malignant
 - **Explainability:** Grad-CAM
 
-The model was trained using an ImageNet-pretrained EfficientNetB0 backbone, followed by task-specific fine-tuning, achieving **85%+ training accuracy and 82%+ testing accuracy**.
+The model was trained using an ImageNet-pretrained EfficientNetB0 backbone, followed by task-specific fine-tuning. 
 
 ## Explainability
 
