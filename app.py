@@ -633,18 +633,7 @@ if st.session_state.page == "Home":
             unsafe_allow_html=True
         )
 
-        st.markdown(
-            """
-            <div class="hero-text">
-            
-                From radiographic patterns to AI-driven insights,
-                OsteoXAI explore bone tumour patterns through AI-powered
-                X-ray classification and visual insights.
-                
-            </div>
-            """,
-            unsafe_allow_html= false 
-        )
+       
 
         st.write("")
 
