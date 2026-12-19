@@ -1,5 +1,6 @@
 
 import streamlit as st
+import streamlit.components.v1 as components
 import tensorflow as tf
 import numpy as np
 from PIL import Image
@@ -7,9 +8,9 @@ import matplotlib.cm as cm
 from pathlib import Path
 import html
 
-# =========================================================
-# CONFIGURATION
-# =========================================================
+# ============================================================
+# 1. CONFIGURATION
+# ============================================================
 
 st.set_page_config(
     page_title="OsteoXAI | Bone Tumor Intelligence",
@@ -19,420 +20,433 @@ st.set_page_config(
 )
 
 MODEL_PATH = Path(__file__).parent / "osteoxai_best.keras"
+
 CLASS_NAMES = ["Normal", "Benign", "Malignant"]
 IMAGE_SIZE = 224
 LOW_SCORE_THRESHOLD = 0.60
 
-# =========================================================
-# THEME
-# =========================================================
+# ============================================================
+# 2. PREMIUM GRAPHITE + EMERALD THEME
+# ============================================================
 
 st.markdown("""
 <style>
-
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 .stApp {
     background:
-        radial-gradient(ellipse at 85% 10%, #1c3530 0%, transparent 35%),
-        linear-gradient(135deg, #101515, #171c1c 55%, #101514);
-    color: #e2e9e5;
-    font-family: 'DM Sans', sans-serif;
+        radial-gradient(ellipse at 90% 5%, #263d34 0%, transparent 32%),
+        radial-gradient(ellipse at 5% 60%, #202b29 0%, transparent 35%),
+        linear-gradient(135deg,#101414,#171c1b 55%,#111615);
+    color:#edf2ee;
+    font-family:'DM Sans',sans-serif;
 }
 
 header[data-testid="stHeader"] {
-    background: transparent;
+    background:transparent;
 }
 
 .block-container {
-    max-width: 1250px;
-    padding-top: 2rem;
-    padding-bottom: 3rem;
+    max-width:1320px;
+    padding-top:2rem;
+    padding-bottom:3rem;
 }
 
-h1, h2, h3 {
-    font-family: 'Space Grotesk', sans-serif !important;
-    color: #e5eee9 !important;
+h1,h2,h3,h4 {
+    font-family:'Space Grotesk',sans-serif !important;
+    color:#edf2ee !important;
 }
 
 p {
-    color: #aab8b1;
-}
-
-section[data-testid="stFileUploader"] {
-    background: #1c2523;
-    border: 1px dashed #638b78;
-    border-radius: 14px;
-    padding: 15px;
-}
-
-div[data-testid="stFileUploader"] label {
-    color: #dce8e0;
-}
-
-.stButton > button {
-    background: #82ad96;
-    color: #101815;
-    border: none;
-    border-radius: 9px;
-    font-weight: 700;
-    padding: 10px 24px;
-}
-
-.stButton > button:hover {
-    background: #a2c8b1;
-    color: #101815;
-}
-
-div[data-testid="stMetric"] {
-    background: #202a28;
-    border: 1px solid #344940;
-    padding: 18px;
-    border-radius: 12px;
-}
-
-div[data-testid="stProgress"] > div {
-    background: #34443e;
-}
-
-div[data-testid="stProgress"] div[role="progressbar"] {
-    background: #82ad96;
+    color:#aab8b0;
+    line-height:1.75;
 }
 
 hr {
-    border-color: #34413d;
+    border-color:#394640;
 }
 
 footer {
-    visibility: hidden;
+    visibility:hidden;
 }
 
 #MainMenu {
-    visibility: hidden;
+    visibility:hidden;
 }
 
-.hero {
-    background: linear-gradient(115deg, #202a28, #151d1c 70%);
-    border: 1px solid #3c5148;
-    border-radius: 22px;
-    padding: 42px;
-    min-height: 320px;
-    position: relative;
-    overflow: hidden;
+.stRadio > label {
+    display:none;
 }
 
-.eyebrow {
-    color: #8fbea4;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 3px;
-    text-transform: uppercase;
+.stRadio div[role="radiogroup"] {
+    gap:8px;
 }
 
-.hero-title {
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: clamp(35px, 5vw, 58px);
-    line-height: 1.12;
-    font-weight: 700;
-    color: #eaf1ec;
-    margin: 22px 0 15px;
+.stRadio div[role="radiogroup"] label {
+    background:#202a27;
+    border:1px solid #40544a;
+    border-radius:9px;
+    padding:7px 13px;
+    color:#dbe7df;
 }
 
-.hero-title span {
-    color: #8fbea4;
+.stRadio div[role="radiogroup"] label:has(input:checked) {
+    background:#30473c;
+    border-color:#8bb99f;
 }
 
-.hero-description {
-    font-size: 15px;
-    line-height: 1.9;
-    max-width: 560px;
-    color: #b0bdb6;
+.stButton > button {
+    background:#8bb99f;
+    color:#101713;
+    border:0;
+    border-radius:9px;
+    font-weight:700;
+    padding:11px 23px;
 }
 
-.visual-panel {
-    background: linear-gradient(145deg, #26332f, #141b1a);
-    border: 1px solid #40574d;
-    border-radius: 20px;
-    padding: 18px;
-    min-height: 300px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.stButton > button:hover {
+    background:#b1d1bd;
+    color:#101713;
 }
 
-.section-label {
-    color: #8fbea4;
-    font-size: 11px;
-    letter-spacing: 2px;
-    font-weight: 700;
+div[data-testid="stFileUploader"] {
+    background:#202a27;
+    border:1px dashed #769b84;
+    border-radius:14px;
+    padding:15px;
 }
 
-.info-card {
-    background: linear-gradient(145deg, #202a28, #191f1e);
-    border: 1px solid #35463f;
-    border-radius: 15px;
-    padding: 23px;
-    height: 100%;
-    min-height: 165px;
+div[data-testid="stMetric"] {
+    background:#202a27;
+    border:1px solid #42554a;
+    border-radius:13px;
+    padding:17px;
 }
 
-.info-card h3 {
-    font-size: 19px;
-    margin: 12px 0 8px;
+div[data-testid="stProgress"] > div {
+    background:#303d37;
 }
 
-.info-card p {
-    font-size: 13px;
-    line-height: 1.7;
+div[data-testid="stProgress"] div[role="progressbar"] {
+    background:#8bb99f;
 }
 
-.class-card {
-    background: #1c2523;
-    border: 1px solid #3b4b44;
-    border-radius: 15px;
-    padding: 20px;
-    min-height: 180px;
+div[data-testid="stAlert"] {
+    border-radius:10px;
 }
 
-.class-card h3 {
-    font-size: 20px;
+div[data-testid="stImage"] img {
+    border-radius:12px;
 }
 
-.class-card p {
-    font-size: 13px;
-    line-height: 1.7;
+.section-tag {
+    color:#91bca1;
+    font-size:11px;
+    letter-spacing:3px;
+    font-weight:700;
+    text-transform:uppercase;
 }
 
-.green-line {
-    height: 3px;
-    background: #82ad96;
-    border-radius: 5px;
-    margin-bottom: 17px;
-}
-
-.result-panel {
-    background: #202a28;
-    border: 1px solid #43584d;
-    padding: 24px;
-    border-radius: 16px;
-}
-
-.small-note {
-    font-size: 11px;
-    color: #8d9d94;
-    line-height: 1.7;
-}
-
-.stTabs [data-baseweb="tab"] {
-    color: #aab8b1;
-}
-
-.stTabs [aria-selected="true"] {
-    color: #9ac8ad !important;
+.muted {
+    color:#a3b2a9;
+    font-size:13px;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# =========================================================
-# ORIGINAL MEDICAL SVG VISUAL
-# =========================================================
+# ============================================================
+# 3. HTML VISUAL RENDERER
+# ============================================================
 
-def hero_visual():
+def visual(content, height=350):
+
+    components.html(
+        f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <style>
+        * {{
+            box-sizing:border-box;
+        }}
+
+        html,body {{
+            margin:0;
+            padding:0;
+            background:transparent;
+            font-family:Arial,sans-serif;
+            overflow:hidden;
+        }}
+
+        </style>
+        </head>
+
+        <body>
+        {content}
+        </body>
+        </html>
+        """,
+        height=height,
+        scrolling=False
+    )
+
+
+# ============================================================
+# 4. HERO MEDICAL ILLUSTRATION
+# ============================================================
+
+def hero_illustration():
 
     return """
-    <svg viewBox="0 0 500 340"
-         xmlns="http://www.w3.org/2000/svg"
-         width="100%">
+    <div style="
+    background:linear-gradient(145deg,#222e2a,#141b19);
+    border:1px solid #435b4e;
+    border-radius:22px;
+    padding:15px;
+    height:390px;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    ">
 
-      <defs>
+    <div style="
+    color:#91bda1;
+    letter-spacing:3px;
+    font-size:10px;
+    font-weight:bold;
+    text-align:center;
+    margin-bottom:5px;">
+    RADIOGRAPHIC INTELLIGENCE
+    </div>
+
+    <svg viewBox="0 0 440 315" width="100%"
+    xmlns="http://www.w3.org/2000/svg">
+
+    <defs>
         <radialGradient id="glow">
-          <stop offset="0%" stop-color="#78b79b" stop-opacity=".25"/>
-          <stop offset="100%" stop-color="#78b79b" stop-opacity="0"/>
+            <stop offset="0%" stop-color="#80b99b"
+            stop-opacity=".25"/>
+            <stop offset="100%" stop-color="#111918"
+            stop-opacity="0"/>
         </radialGradient>
 
         <filter id="blur">
-          <feGaussianBlur stdDeviation="9"/>
+            <feGaussianBlur stdDeviation="9"/>
         </filter>
-      </defs>
 
-      <circle cx="250" cy="165" r="150"
-              fill="url(#glow)"/>
+        <linearGradient id="bone" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f0f4ee"/>
+            <stop offset="100%" stop-color="#8da99b"/>
+        </linearGradient>
+    </defs>
 
-      <!-- Radiographic image panel -->
-      <rect x="115" y="25" width="270" height="285"
-            rx="15" fill="#101918"
-            stroke="#59796a" stroke-width="1.5"/>
+    <circle cx="220" cy="150" r="155" fill="url(#glow)"/>
 
-      <rect x="128" y="38" width="244" height="259"
-            rx="10" fill="#172421"/>
+    <rect x="110" y="12" width="220" height="275"
+    rx="13" fill="#101817" stroke="#526b5c"/>
 
-      <!-- Radiographic bone silhouette -->
-      <path d="
-        M239 65
-        C219 80 220 101 229 119
-        L242 150
-        C250 169 251 187 239 207
-        L220 245
-        C209 267 224 280 244 268
-        L258 244
-        C270 224 270 205 262 185
-        L253 153
-        C247 133 254 112 267 94
-        C280 75 262 55 239 65Z"
-        fill="#a9c5b7"
-        opacity=".8"
-        stroke="#d5e9dd"
-        stroke-width="2"/>
+    <rect x="121" y="23" width="198" height="253"
+    rx="7" fill="#1b2823"/>
 
-      <!-- Tumour-like highlighted region -->
-      <ellipse cx="252" cy="160" rx="24" ry="31"
-               fill="#c27d70" opacity=".25"
-               filter="url(#blur)"/>
+    <!-- Bone-like radiographic structure -->
 
-      <ellipse cx="252" cy="160" rx="14" ry="22"
-               fill="none" stroke="#d48a7c"
-               stroke-width="2.5" stroke-dasharray="4 3"/>
+    <path d="
+    M201 38
+    C180 38 173 58 185 78
+    L199 108
+    L211 137
+    L200 166
+    L180 202
+    L164 238
+    C157 255 176 265 189 247
+    L216 211
+    L233 174
+    L246 137
+    L261 100
+    C271 78 260 51 240 43
+    C226 37 213 35 201 38Z"
+    fill="url(#bone)" opacity=".83"/>
 
-      <circle cx="252" cy="160" r="4"
-              fill="#d48a7c"/>
+    <path d="M194 64 L215 101 L228 134 L217 174"
+    stroke="#f0f5ef" stroke-width="3"
+    fill="none" opacity=".55"/>
 
-      <!-- AI connection points -->
-      <g stroke="#86b79d" stroke-width="1.2"
-         opacity=".8" fill="none">
+    <!-- Highlighted research region -->
 
-        <path d="M252 160 L335 110 L354 80"/>
-        <path d="M252 160 L340 205 L355 235"/>
-        <path d="M252 160 L166 112 L145 85"/>
-        <path d="M252 160 L166 215 L145 240"/>
+    <ellipse cx="221" cy="148" rx="35" ry="42"
+    fill="#c47d72" opacity=".27" filter="url(#blur)"/>
 
-      </g>
+    <ellipse cx="221" cy="148" rx="24" ry="31"
+    fill="none" stroke="#d58d80"
+    stroke-width="2" stroke-dasharray="5 4"/>
 
-      <g fill="#9acbb0">
-        <circle cx="335" cy="110" r="4"/>
-        <circle cx="354" cy="80" r="4"/>
-        <circle cx="340" cy="205" r="4"/>
-        <circle cx="355" cy="235" r="4"/>
-        <circle cx="166" cy="112" r="4"/>
-        <circle cx="145" cy="85" r="4"/>
-        <circle cx="166" cy="215" r="4"/>
-        <circle cx="145" cy="240" r="4"/>
-      </g>
+    <circle cx="221" cy="148" r="4"
+    fill="#d58d80"/>
 
-      <g fill="#a8c4b5" font-size="9"
-         font-family="sans-serif" letter-spacing="1.2">
-        <text x="130" y="19">RADIOGRAPHIC ANALYSIS</text>
-        <text x="290" y="326">AI FEATURE MAP</text>
-      </g>
+    <!-- Neural connections -->
+
+    <g stroke="#8fbea1" stroke-width="1.2"
+    fill="none" opacity=".9">
+
+        <path d="M221 148 L60 70 L38 70"/>
+        <path d="M221 148 L380 70 L402 70"/>
+        <path d="M221 148 L60 230 L38 230"/>
+        <path d="M221 148 L380 230 L402 230"/>
+
+        <path d="M221 148 L365 150"/>
+        <path d="M221 148 L75 150"/>
+
+    </g>
+
+    <g fill="#a8cfb5">
+        <circle cx="60" cy="70" r="4"/>
+        <circle cx="380" cy="70" r="4"/>
+        <circle cx="60" cy="230" r="4"/>
+        <circle cx="380" cy="230" r="4"/>
+        <circle cx="365" cy="150" r="4"/>
+        <circle cx="75" cy="150" r="4"/>
+    </g>
+
+    <g font-size="9" fill="#a7c7b3"
+    font-family="Arial" letter-spacing="1.5">
+        <text x="20" y="54">IMAGE INPUT</text>
+        <text x="335" y="54">AI ANALYSIS</text>
+        <text x="20" y="252">FEATURE MAP</text>
+        <text x="335" y="252">OUTPUT</text>
+    </g>
 
     </svg>
+
+    <div style="
+    color:#a5c8b2;
+    text-align:center;
+    letter-spacing:2px;
+    font-size:10px;">
+    DEEP LEARNING · MEDICAL IMAGING · EXPLAINABLE AI
+    </div>
+
+    </div>
     """
 
 
-# =========================================================
-# CLASSIFICATION ILLUSTRATIONS
-# =========================================================
+# ============================================================
+# 5. CLASSIFICATION VISUALS
+# ============================================================
 
-def classification_visual(kind):
+def class_illustration(kind):
 
-    configs = {
-        "Normal": {
-            "color": "#83b99c",
-            "label": "NORMAL BONE",
-            "shape": """
-                <path d="M95 30 C75 40 75 65 88 84
-                L108 115 L88 148 C77 170 95 186
-                113 172 L143 130 L158 91
-                L143 50 C130 29 112 22 95 30Z"
-                fill="#b7cec1" opacity=".8"/>
-                <path d="M105 60 L132 90 L111 125"
-                stroke="#e0eee5" stroke-width="3"
-                fill="none" opacity=".7"/>
-            """
-        },
+    common_bone = """
+    <path d="
+    M105 22
+    C84 28 82 48 95 68
+    L113 96
+    L96 130
+    C84 151 102 169 119 153
+    L145 116
+    L160 78
+    L171 51
+    C178 30 149 14 130 19Z"
+    fill="#c1d5c9" opacity=".86"/>
+    """
 
-        "Benign": {
-            "color": "#c6ae76",
-            "label": "BENIGN LESION",
-            "shape": """
-                <path d="M95 30 C75 40 75 65 88 84
-                L108 115 L88 148 C77 170 95 186
-                113 172 L143 130 L158 91
-                L143 50 C130 29 112 22 95 30Z"
-                fill="#b7cec1" opacity=".8"/>
-                <ellipse cx="121" cy="99" rx="18" ry="24"
-                fill="#d3b979" opacity=".6"/>
-                <ellipse cx="121" cy="99" rx="18" ry="24"
-                fill="none" stroke="#ead4a1"
-                stroke-width="2"/>
-            """
-        },
+    if kind == "Normal":
 
-        "Malignant": {
-            "color": "#c77f7f",
-            "label": "MALIGNANT LESION",
-            "shape": """
-                <path d="M95 30 C75 40 75 65 88 84
-                L108 115 L88 148 C77 170 95 186
-                113 172 L143 130 L158 91
-                L143 50 C130 29 112 22 95 30Z"
-                fill="#b7cec1" opacity=".8"/>
-                <path d="M118 75 L134 88 L147 83
-                L140 104 L151 120 L128 116
-                L111 135 L104 111 L89 102
-                L110 93Z"
-                fill="#ca817d" opacity=".85"/>
-            """
-        }
-    }
+        detail = """
+        <path d="M112 47 L137 81 L119 116"
+        stroke="#eff5ef" stroke-width="3"
+        fill="none" opacity=".8"/>
+        """
 
-    item = configs[kind]
+    elif kind == "Benign":
+
+        detail = """
+        <ellipse cx="131" cy="91" rx="19" ry="25"
+        fill="#d2b477" opacity=".85"/>
+        <ellipse cx="131" cy="91" rx="11" ry="16"
+        fill="#29362f" opacity=".8"/>
+        """
+
+    else:
+
+        detail = """
+        <path d="
+        M127 55 L145 71 L166 65
+        L155 91 L173 108 L147 107
+        L126 130 L116 104 L96 96
+        L119 80Z"
+        fill="#c77d79" opacity=".9"/>
+        """
 
     return f"""
-    <svg viewBox="0 0 250 200"
-         width="100%"
-         xmlns="http://www.w3.org/2000/svg">
+    <div style="
+    background:#1c2623;
+    border:1px solid #405449;
+    border-radius:16px;
+    padding:12px;
+    text-align:center;
+    ">
 
-      <rect x="8" y="8" width="234" height="184"
-            rx="13" fill="#121b19"
-            stroke="#3a5147"/>
+    <svg viewBox="0 0 260 190" width="100%"
+    xmlns="http://www.w3.org/2000/svg">
 
-      <rect x="20" y="20" width="210" height="160"
-            rx="9" fill="#1c2925"/>
+    <defs>
+        <linearGradient id="bonebg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#202d28"/>
+            <stop offset="100%" stop-color="#101817"/>
+        </linearGradient>
+    </defs>
 
-      {item["shape"]}
+    <rect x="5" y="5" width="250" height="180"
+    rx="10" fill="url(#bonebg)"/>
 
-      <path d="M185 45 L207 45 L207 67"
-            stroke="{item['color']}"
-            fill="none" stroke-width="2"/>
+    {common_bone}
+    {detail}
 
-      <circle cx="207" cy="67" r="3"
-              fill="{item['color']}"/>
-
-      <text x="125" y="172"
-            text-anchor="middle"
-            font-size="9"
-            letter-spacing="2"
-            fill="{item['color']}"
-            font-family="sans-serif">
-        {item["label"]}
-      </text>
+    <circle cx="215" cy="42" r="3" fill="#8fb99e"/>
+    <circle cx="215" cy="42" r="12"
+    fill="none" stroke="#8fb99e" opacity=".5"/>
 
     </svg>
+
+    <div style="
+    color:#edf2ee;
+    font-family:Arial;
+    font-size:20px;
+    font-weight:bold;
+    margin:4px;">
+    {kind}
+    </div>
+
+    <div style="
+    font-size:12px;
+    line-height:1.6;
+    color:#aab8b0;
+    padding:5px;">
+    {
+        {
+        "Normal":"Reference category for normal bone appearance.",
+        "Benign":"Non-malignant bone lesion category.",
+        "Malignant":"Malignant bone lesion category."
+        }[kind]
+    }
+    </div>
+
+    </div>
     """
 
 
-# =========================================================
-# MODEL
-# =========================================================
+# ============================================================
+# 6. MODEL LOADING
+# ============================================================
 
 @st.cache_resource
 def load_model():
 
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
-            "osteoxai_best.keras is missing from the repository."
+            "Model file osteoxai_best.keras was not found."
         )
 
     return tf.keras.models.load_model(
@@ -441,25 +455,33 @@ def load_model():
     )
 
 
+# ============================================================
+# 7. IMAGE PREPROCESSING
+# ============================================================
+
 def prepare_image(image):
 
     image = image.convert("RGB")
+
     arr = np.asarray(image)
 
     tensor = tf.convert_to_tensor(
-        arr, dtype=tf.float32
+        arr,
+        dtype=tf.float32
     )
 
     tensor = tf.image.resize_with_pad(
-        tensor, IMAGE_SIZE, IMAGE_SIZE
+        tensor,
+        IMAGE_SIZE,
+        IMAGE_SIZE
     )
 
     return tf.expand_dims(tensor, axis=0)
 
 
-# =========================================================
-# GRAD-CAM
-# =========================================================
+# ============================================================
+# 8. GRAD-CAM
+# ============================================================
 
 def find_backbone(model):
 
@@ -471,7 +493,8 @@ def find_backbone(model):
 
     if not candidates:
         raise ValueError(
-            "EfficientNet backbone was not found."
+            "EfficientNet backbone not found. "
+            "Please inspect model.summary()."
         )
 
     return candidates[0]
@@ -487,13 +510,18 @@ def make_gradcam(model, image_batch, class_index):
     ]
 
     if not conv_layers:
-        raise ValueError("No convolutional layer found.")
+        raise ValueError(
+            "No convolutional layer found."
+        )
 
     last_conv = conv_layers[-1]
 
     feature_model = tf.keras.Model(
         inputs=backbone.input,
-        outputs=[last_conv.output, backbone.output]
+        outputs=[
+            last_conv.output,
+            backbone.output
+        ]
     )
 
     with tf.GradientTape() as tape:
@@ -509,28 +537,41 @@ def make_gradcam(model, image_batch, class_index):
             if layer.name == backbone.name:
 
                 conv_outputs, x = feature_model(
-                    x, training=False
+                    x,
+                    training=False
                 )
 
             else:
-                x = layer(x, training=False)
+
+                x = layer(
+                    x,
+                    training=False
+                )
 
         predictions = x
+
         class_score = predictions[:, class_index]
 
-    grads = tape.gradient(class_score, conv_outputs)
+    grads = tape.gradient(
+        class_score,
+        conv_outputs
+    )
 
     if grads is None:
-        raise ValueError("Grad-CAM gradients unavailable.")
+        raise ValueError(
+            "Grad-CAM gradients could not be calculated."
+        )
 
     weights = tf.reduce_mean(
-        grads, axis=(0, 1, 2)
+        grads,
+        axis=(0, 1, 2)
     )
 
     feature_map = conv_outputs[0]
 
     heatmap = tf.reduce_sum(
-        feature_map * weights, axis=-1
+        feature_map * weights,
+        axis=-1
     )
 
     heatmap = tf.maximum(heatmap, 0)
@@ -546,7 +587,12 @@ def make_gradcam(model, image_batch, class_index):
 def overlay_heatmap(image_tensor, heatmap):
 
     base = image_tensor[0].numpy()
-    base = np.clip(base, 0, 255).astype(np.uint8)
+
+    base = np.clip(
+        base,
+        0,
+        255
+    ).astype(np.uint8)
 
     heatmap_img = Image.fromarray(
         np.uint8(255 * heatmap)
@@ -555,7 +601,7 @@ def overlay_heatmap(image_tensor, heatmap):
         Image.Resampling.BILINEAR
     )
 
-    colored = cm.jet(
+    colored = cm.get_cmap("jet")(
         np.asarray(heatmap_img) / 255.0
     )[..., :3]
 
@@ -564,31 +610,42 @@ def overlay_heatmap(image_tensor, heatmap):
     overlay = np.uint8(
         np.clip(
             0.62 * base + 0.38 * colored,
-            0, 255
+            0,
+            255
         )
     )
 
     return Image.fromarray(overlay)
 
 
-# =========================================================
-# HEADER / NAVIGATION
-# =========================================================
+# ============================================================
+# 9. HEADER AND NAVIGATION
+# ============================================================
 
-col1, col2 = st.columns([2, 1])
+header1, header2 = st.columns([2, 1])
 
-with col1:
+with header1:
+
     st.markdown("""
-    <div style="font-family:Space Grotesk;
-                font-size:25px;font-weight:700;">
-        OSTEO<span style="color:#8fbea4">XAI</span>
+    <div style="
+    font-family:'Space Grotesk';
+    font-size:29px;
+    font-weight:700;
+    color:#f0f4f0;">
+    OSTEO<span style="color:#8fbea1">XAI</span>
     </div>
-    <div class="section-label">
-        BONE TUMOR CLASSIFICATION INTELLIGENCE
+
+    <div style="
+    color:#92aa9b;
+    font-size:10px;
+    letter-spacing:3px;
+    font-weight:600;">
+    BONE TUMOR CLASSIFICATION INTELLIGENCE
     </div>
     """, unsafe_allow_html=True)
 
-with col2:
+with header2:
+
     page = st.radio(
         "Navigation",
         ["Home", "Analyze X-ray", "About"],
@@ -596,161 +653,251 @@ with col2:
         label_visibility="collapsed"
     )
 
+st.markdown("<br>", unsafe_allow_html=True)
 st.markdown("<hr>", unsafe_allow_html=True)
 
 
-# =========================================================
-# HOME PAGE
-# =========================================================
+# ============================================================
+# 10. HOME
+# ============================================================
 
 if page == "Home":
 
-    left, right = st.columns([1.25, 0.85], gap="large")
+    left, right = st.columns(
+        [1.15, 0.95],
+        gap="large"
+    )
 
     with left:
 
         st.markdown("""
-        <div class="hero">
+        <div style="
+        padding:28px 5px 20px 5px;">
 
-        <div class="eyebrow">
+        <div class="section-tag">
         AI-POWERED MEDICAL IMAGE RESEARCH
         </div>
 
-        <div class="hero-title">
-        Understanding<br>
-        Bone Tumors with<br>
-        <span>Explainable AI.</span>
+        <div style="
+        font-family:'Space Grotesk';
+        font-size:clamp(37px,5vw,61px);
+        line-height:1.12;
+        font-weight:700;
+        color:#eff4ef;
+        margin-top:24px;">
+
+        See Beyond<br>
+        the <span style="color:#91bca1;">
+        Image.</span>
+
         </div>
 
-        <div class="hero-description">
+        <p style="
+        font-size:15px;
+        line-height:1.9;
+        max-width:540px;
+        margin-top:20px;">
+
         An explainable deep learning research prototype
-        for three-class bone X-ray image classification.
-        Explore Normal, Benign and Malignant categories
-        through image-based predictions and visual explanations.
-        </div>
+        focused on three-class bone tumor classification.
+        Explore Normal, Benign and Malignant bone X-ray
+        categories through AI-based predictions and
+        visual explanations.
 
+        </p>
+
+        <div style="
+        display:flex;
+        gap:9px;
+        flex-wrap:wrap;
+        margin-top:25px;">
+
+        <span style="
+        border:1px solid #55715f;
+        color:#a9cdb6;
+        padding:8px 13px;
+        border-radius:7px;
+        font-size:11px;">
+        EFFICIENTNETB0
+        </span>
+
+        <span style="
+        border:1px solid #55715f;
+        color:#a9cdb6;
+        padding:8px 13px;
+        border-radius:7px;
+        font-size:11px;">
+        TRANSFER LEARNING
+        </span>
+
+        <span style="
+        border:1px solid #55715f;
+        color:#a9cdb6;
+        padding:8px 13px;
+        border-radius:7px;
+        font-size:11px;">
+        GRAD-CAM
+        </span>
+
+        </div>
         </div>
         """, unsafe_allow_html=True)
 
-        st.markdown("<br>", unsafe_allow_html=True)
-
-        if st.button("Start X-ray Analysis →"):
-            st.session_state["page"] = "Analyze X-ray"
+        if st.button("Explore X-ray Analysis →"):
+            st.session_state["navigate_analysis"] = True
             st.rerun()
 
     with right:
 
-        st.markdown(
-            f"""
-            <div class="visual-panel">
-                {hero_visual()}
-            </div>
-            """,
-            unsafe_allow_html=True
+        visual(
+            hero_illustration(),
+            height=410
         )
 
     st.markdown("<br><br>", unsafe_allow_html=True)
 
     st.markdown(
-        '<div class="section-label">01 / MODEL OVERVIEW</div>',
+        '<div class="section-tag">01 / CLASSIFICATION FRAMEWORK</div>',
         unsafe_allow_html=True
     )
 
     st.markdown("## Three-Class Classification")
 
     st.write(
-        "The model explores three categories of bone X-ray images."
+        "Three image categories explored by the OsteoXAI model."
     )
 
-    cols = st.columns(3, gap="medium")
+    a, b, c = st.columns(3, gap="medium")
 
-    descriptions = {
-        "Normal": "Reference category representing normal bone appearance.",
-        "Benign": "Non-malignant bone lesion classification category.",
-        "Malignant": "Malignant bone lesion classification category."
-    }
+    with a:
+        visual(class_illustration("Normal"), 280)
 
-    for col, name in zip(cols, CLASS_NAMES):
+    with b:
+        visual(class_illustration("Benign"), 280)
 
-        with col:
-
-            st.markdown(
-                f"""
-                <div class="class-card">
-                    <div class="green-line"
-                    style="background:{
-                        {'Normal':'#83b99c',
-                         'Benign':'#c6ae76',
-                         'Malignant':'#c77f7f'}[name]
-                    }"></div>
-                    {classification_visual(name)}
-                    <h3>{name}</h3>
-                    <p>{descriptions[name]}</p>
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
+    with c:
+        visual(class_illustration("Malignant"), 280)
 
     st.markdown("<br><br>", unsafe_allow_html=True)
 
-    st.markdown("## Analysis Workflow")
+    st.markdown(
+        '<div class="section-tag">02 / INTELLIGENT ANALYSIS</div>',
+        unsafe_allow_html=True
+    )
 
-    workflow = st.columns(4)
+    st.markdown("## From Image to Explanation")
+
+    st.write(
+        "A research workflow connecting image processing, "
+        "deep learning and visual explainability."
+    )
+
+    workflow = st.columns(4, gap="medium")
 
     steps = [
-        ("01", "Image Input", "Upload a bone X-ray image."),
-        ("02", "Deep Learning", "EfficientNetB0 image processing."),
-        ("03", "Explainability", "Generate Grad-CAM visual maps."),
-        ("04", "Classification", "Explore three model classes.")
+        ("01", "Image Input",
+         "Upload a bone X-ray image for analysis."),
+
+        ("02", "AI Processing",
+         "EfficientNetB0 extracts image features."),
+
+        ("03", "Visual Explanation",
+         "Grad-CAM produces an explanatory heatmap."),
+
+        ("04", "Classification",
+         "Explore the three model output categories.")
     ]
 
-    for col, (number, title, description) in zip(workflow, steps):
+    for col, (num, title, description) in zip(
+        workflow, steps
+    ):
 
         with col:
 
-            st.markdown(
+            visual(
                 f"""
-                <div class="info-card">
-                    <div class="section-label">
-                    {number} / STEP
-                    </div>
-                    <h3>{title}</h3>
-                    <p>{description}</p>
+                <div style="
+                height:180px;
+                background:linear-gradient(145deg,#26332e,#171e1c);
+                border:1px solid #40564a;
+                border-radius:14px;
+                padding:22px;">
+
+                <div style="
+                font-size:11px;
+                letter-spacing:3px;
+                color:#8fbea1;
+                font-weight:bold;">
+                {num} / STEP
+                </div>
+
+                <div style="
+                font-size:19px;
+                font-weight:bold;
+                color:#edf2ee;
+                margin-top:23px;">
+                {title}
+                </div>
+
+                <div style="
+                color:#a9b8af;
+                font-size:12px;
+                line-height:1.7;
+                margin-top:10px;">
+                {description}
+                </div>
+
                 </div>
                 """,
-                unsafe_allow_html=True
+                200
             )
 
     st.markdown("<br><br>", unsafe_allow_html=True)
 
     st.markdown("""
-    <div class="info-card">
-        <div class="section-label">RESEARCH ARCHITECTURE</div>
-        <h3>EfficientNetB0 + Transfer Learning</h3>
-        <p>
-        ImageNet-pretrained convolutional backbone,
-        fine-tuning and a three-class classification head,
-        supported by Grad-CAM visual explanations.
-        </p>
+    <div style="
+    background:linear-gradient(110deg,#26372f,#19221e);
+    border:1px solid #4b6656;
+    border-radius:16px;
+    padding:26px;">
+
+    <div class="section-tag">03 / RESEARCH ARCHITECTURE</div>
+
+    <div style="
+    font-family:'Space Grotesk';
+    font-size:23px;
+    color:#e8f0e9;
+    font-weight:700;
+    margin-top:12px;">
+    EfficientNetB0 + Transfer Learning
+    </div>
+
+    <p style="font-size:13px;">
+    ImageNet-pretrained convolutional backbone,
+    fine-tuning and a three-class classification head,
+    complemented by Gradient-weighted Class Activation
+    Mapping for visual explainability.
+    </p>
+
     </div>
     """, unsafe_allow_html=True)
 
 
-# =========================================================
-# ANALYSIS PAGE
-# =========================================================
+# ============================================================
+# 11. ANALYZE X-RAY
+# ============================================================
 
 elif page == "Analyze X-ray":
 
     st.markdown("## Bone X-ray Analysis")
 
     st.write(
-        "Upload a JPEG or PNG bone X-ray image to explore "
-        "the model's classification and visual explanation."
+        "Upload a bone X-ray image to explore classification "
+        "scores and Grad-CAM visual explanations."
     )
 
     uploaded = st.file_uploader(
-        "Upload X-ray image",
+        "Select a bone X-ray image",
         type=["jpg", "jpeg", "png"]
     )
 
@@ -758,29 +905,39 @@ elif page == "Analyze X-ray":
 
         try:
 
-            pil_image = Image.open(uploaded).convert("RGB")
+            pil_image = Image.open(
+                uploaded
+            ).convert("RGB")
 
-            st.markdown("### Image Preview")
+            st.markdown("### Uploaded Image")
 
             st.image(
                 pil_image,
                 use_container_width=True
             )
 
-            if st.button("Run Classification →"):
+            if st.button("Run AI Analysis →"):
 
                 with st.spinner(
-                    "Processing image through EfficientNetB0..."
+                    "Processing image using EfficientNetB0..."
                 ):
 
                     model = load_model()
 
-                    input_tensor = prepare_image(pil_image)
+                    input_tensor = prepare_image(
+                        pil_image
+                    )
 
                     scores = model.predict(
                         input_tensor,
                         verbose=0
                     )[0]
+
+                    if len(scores) != len(CLASS_NAMES):
+                        raise ValueError(
+                            "Model output does not match the "
+                            "three configured classes."
+                        )
 
                     predicted_index = int(
                         np.argmax(scores)
@@ -803,21 +960,38 @@ elif page == "Analyze X-ray":
 
                 st.markdown("---")
 
-                st.markdown("## Classification Result")
+                st.markdown(
+                    "## Classification Result"
+                )
 
                 st.markdown(
                     f"""
-                    <div class="result-panel">
-                        <div class="section-label">
-                        MODEL PREDICTION
-                        </div>
-                        <h1 style="font-size:36px;">
-                        {html.escape(predicted_class)}
-                        </h1>
-                        <p>
-                        Highest-scoring category predicted
-                        by the research model.
-                        </p>
+                    <div style="
+                    background:linear-gradient(120deg,#26372f,#19221e);
+                    border:1px solid #526b59;
+                    border-radius:16px;
+                    padding:25px;">
+
+                    <div class="section-tag">
+                    MODEL PREDICTION
+                    </div>
+
+                    <div style="
+                    font-family:'Space Grotesk';
+                    font-size:37px;
+                    font-weight:700;
+                    color:#e9f2eb;
+                    margin-top:12px;">
+                    {html.escape(predicted_class)}
+                    </div>
+
+                    <div style="
+                    color:#a8b9ae;
+                    font-size:13px;
+                    margin-top:8px;">
+                    Highest-scoring class from the research model.
+                    </div>
+
                     </div>
                     """,
                     unsafe_allow_html=True
@@ -829,7 +1003,9 @@ elif page == "Analyze X-ray":
 
                 with col1:
 
-                    st.markdown("### Original X-ray")
+                    st.markdown(
+                        "### Original X-ray"
+                    )
 
                     st.image(
                         pil_image,
@@ -838,7 +1014,9 @@ elif page == "Analyze X-ray":
 
                 with col2:
 
-                    st.markdown("### Grad-CAM Visualization")
+                    st.markdown(
+                        "### Grad-CAM Explanation"
+                    )
 
                     st.image(
                         overlay,
@@ -847,9 +1025,14 @@ elif page == "Analyze X-ray":
 
                 st.markdown("---")
 
-                st.markdown("## Class Score Distribution")
+                st.markdown(
+                    "## Class Score Distribution"
+                )
 
-                for name, score in zip(CLASS_NAMES, scores):
+                for name, score in zip(
+                    CLASS_NAMES,
+                    scores
+                ):
 
                     score = float(score)
 
@@ -858,114 +1041,168 @@ elif page == "Analyze X-ray":
                     )
 
                     st.progress(
-                        min(max(score, 0.0), 1.0)
+                        float(np.clip(score, 0, 1))
                     )
 
-                max_score = float(scores[predicted_index])
+                max_score = float(
+                    scores[predicted_index]
+                )
 
                 if max_score < LOW_SCORE_THRESHOLD:
 
                     st.warning(
                         "The highest model score is below "
                         "the provisional display threshold. "
-                        "Interpret the output cautiously."
+                        "Interpret this output cautiously."
                     )
 
-                st.markdown("---")
+                st.markdown("<br>", unsafe_allow_html=True)
 
                 st.markdown("""
-                <div class="info-card">
-                    <div class="section-label">
-                    VISUAL EXPLAINABILITY
-                    </div>
-                    <h3>About Grad-CAM</h3>
-                    <p>
-                    The heatmap highlights image regions that
-                    contribute to the selected model class score.
-                    It is an exploratory visualization and does
-                    not establish a clinically meaningful lesion.
-                    </p>
+                <div style="
+                background:#202a27;
+                border:1px solid #465a4d;
+                border-radius:14px;
+                padding:22px;">
+
+                <div class="section-tag">
+                EXPLAINABLE AI
+                </div>
+
+                <h3>Understanding Grad-CAM</h3>
+
+                <p style="font-size:13px;">
+                Grad-CAM highlights image regions that
+                contribute to the selected class score.
+                It offers an exploratory interpretation
+                of the model's visual attention, not proof
+                of a clinically meaningful tumour region.
+                </p>
+
                 </div>
                 """, unsafe_allow_html=True)
 
         except Exception as exc:
 
             st.error(
-                f"Image processing failed: {exc}"
+                f"Analysis failed: {exc}"
             )
 
             st.exception(exc)
 
 
-# =========================================================
-# ABOUT PAGE
-# =========================================================
+# ============================================================
+# 12. ABOUT
+# ============================================================
 
 elif page == "About":
 
     st.markdown("## About OsteoXAI")
 
-    st.markdown("""
-    <div class="hero">
-        <div class="eyebrow">RESEARCH PROJECT</div>
-        <div class="hero-title">
-        Explainable AI for<br>
-        <span>Bone Tumor Classification.</span>
+    visual(
+        """
+        <div style="
+        background:linear-gradient(120deg,#26372f,#161e1b);
+        border:1px solid #506957;
+        border-radius:18px;
+        padding:35px;">
+
+        <div style="
+        color:#91bea2;
+        letter-spacing:3px;
+        font-size:11px;">
+        EXPLAINABLE MEDICAL IMAGE RESEARCH
         </div>
-        <div class="hero-description">
-        OsteoXAI explores deep learning-based
-        classification of bone X-ray images into
-        Normal, Benign and Malignant categories.
+
+        <div style="
+        font-size:38px;
+        font-weight:bold;
+        color:#edf2ee;
+        margin-top:18px;">
+        Osteo<span style="color:#91bea2">XAI</span>
         </div>
-    </div>
-    """, unsafe_allow_html=True)
+
+        <p style="font-size:14px;line-height:1.9;">
+        A deep learning research prototype focused on
+        three-class bone X-ray image classification:
+        Normal, Benign and Malignant.
+        </p>
+
+        </div>
+        """,
+        230
+    )
 
     st.markdown("<br>", unsafe_allow_html=True)
 
     st.markdown("### Technical Overview")
 
-    st.markdown("""
-    - **Architecture:** EfficientNetB0
-    - **Learning strategy:** Transfer Learning and Fine-Tuning
-    - **Input resolution:** 224 × 224 pixels
-    - **Output:** Three-class classification
-    - **Explainability:** Gradient-weighted Class Activation Mapping (Grad-CAM)
-    """)
+    details = [
+        ("Architecture", "EfficientNetB0"),
+        ("Learning Strategy", "Transfer Learning + Fine-Tuning"),
+        ("Input Resolution", "224 × 224"),
+        ("Classification", "Three Classes"),
+        ("Explainability", "Grad-CAM"),
+    ]
+
+    for key, value in details:
+
+        st.markdown(
+            f"**{key}:** {value}"
+        )
+
+    st.markdown("---")
 
     st.markdown("### Research Disclaimer")
 
-    st.markdown("""
-    OsteoXAI is an educational and research-oriented
-    deep learning prototype. Its predictions and visual
-    explanations are experimental and are not clinically
-    validated. It is not intended for diagnosis, screening,
-    treatment selection or clinical decision-making.
-    """)
+    st.write(
+        "OsteoXAI is an educational and research-oriented "
+        "deep learning prototype. Its predictions and visual "
+        "explanations are experimental and have not been "
+        "clinically validated. It must not be used for "
+        "diagnosis, screening, treatment selection or "
+        "clinical decision-making."
+    )
 
 
-# =========================================================
-# FOOTER
-# =========================================================
+# ============================================================
+# 13. FOOTER
+# ============================================================
 
 st.markdown("<br><hr>", unsafe_allow_html=True)
 
-st.markdown("""
-<div style="text-align:center;padding:12px;">
+visual(
+    """
+    <div style="
+    text-align:center;
+    padding:14px;">
 
-<div style="font-family:Space Grotesk;
-            font-size:20px;font-weight:700;">
-OSTEO<span style="color:#8fbea4">XAI</span>
-</div>
+    <div style="
+    font-family:Arial;
+    font-size:23px;
+    font-weight:bold;
+    color:#e8f0e9;">
+    OSTEO<span style="color:#91bea1">XAI</span>
+    </div>
 
-<div class="small-note">
-EXPLAINABLE AI · BONE TUMOR CLASSIFICATION · RESEARCH PROTOTYPE
-</div>
+    <div style="
+    font-size:10px;
+    letter-spacing:2px;
+    color:#91ad9b;
+    margin-top:9px;">
+    BONE TUMOR CLASSIFICATION · EXPLAINABLE AI
+    </div>
 
-<div class="small-note" style="margin-top:12px;">
-Experimental research tool. Not for clinical use.
-</div>
+    <div style="
+    font-size:11px;
+    color:#87978d;
+    margin-top:15px;">
+    Academic Research Prototype · Not for Clinical Use
+    </div>
 
-</div>
-""", unsafe_allow_html=True)
+    </div>
+    """,
+    115
+)
 
 
